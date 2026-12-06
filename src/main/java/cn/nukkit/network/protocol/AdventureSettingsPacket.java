@@ -38,7 +38,8 @@ public class AdventureSettingsPacket extends DataPacket {
 
     @Override
     public void decode() {
-        if (ProtocolInfo.isBefore0150(this.protocol)) {
+        // Protocolos < 0.16 (0.12.x - 0.15.x): formato antiguo, tres ints big-endian y flags 0x40/0x80/0x100.
+        if (ProtocolInfo.isBefore0160(this.protocol)) {
             this.flags = this.getInt();
             this.userPermission = this.getInt();
             this.globalPermission = this.getInt();
@@ -56,14 +57,8 @@ public class AdventureSettingsPacket extends DataPacket {
             return;
         }
 
-        if ((ProtocolInfo.isBefore0160(this.protocol))) {
-            this.flags = this.getInt();
-            this.userPermission = this.getInt();
-            this.globalPermission = this.getInt();
-        } else {
-            this.flags = (int) this.getUnsignedVarInt();
-            this.userPermission = (int) this.getUnsignedVarInt();
-        }
+        this.flags = (int) this.getUnsignedVarInt();
+        this.userPermission = (int) this.getUnsignedVarInt();
         this.worldImmutable = (this.flags & 1) != 0;
         this.noPvp = (this.flags & (1 << 1)) != 0;
         this.noPvm = (this.flags & (1 << 2)) != 0;
@@ -81,7 +76,10 @@ public class AdventureSettingsPacket extends DataPacket {
     public void encode() {
         this.reset();
         this.flags = 0;
-        if (ProtocolInfo.isBefore0150(this.protocol)) {
+        // Protocolos < 0.16 (incluye 0.15.x / protocolo 84): formato antiguo con permisos 2/2.
+        // Con el formato de 0.16 (flags 0x20/0x40/0x80) y permisos 0/0 el cliente 0.15 se queda como
+        // visitante: no puede construir, romper ni volar.
+        if (ProtocolInfo.isBefore0160(this.protocol)) {
             if (this.worldImmutable) this.flags |= 0x01;
             if (this.autoJump) this.flags |= 0x40;
             if (this.allowFlight) this.flags |= 0x80;
@@ -104,14 +102,8 @@ public class AdventureSettingsPacket extends DataPacket {
         if (this.worldBuilder) this.flags |= 1 << 8;
         if (this.isFlying) this.flags |= 1 << 9;
         if (this.protocol >= ProtocolInfo.v1_1_0 && this.muted) this.flags |= 1 << 10;
-        if (ProtocolInfo.isBefore0160(this.protocol)) {
-            this.putInt(this.flags);
-            this.putInt(this.userPermission);
-            this.putInt(this.globalPermission);
-        } else {
-            this.putUnsignedVarInt(this.flags);
-            this.putUnsignedVarInt(this.userPermission);
-        }
+        this.putUnsignedVarInt(this.flags);
+        this.putUnsignedVarInt(this.userPermission);
     }
 
     @Override
