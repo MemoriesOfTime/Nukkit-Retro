@@ -97,13 +97,14 @@ class Legacy014PacketTest {
             packet.headYaw = 180;
             packet.pitch = 45;
             packet.flags = 3;
+            packet.secondFlags = true;
             packet.encode();
 
             if (ProtocolInfo.isBefore0160(protocol)) {
                 byte[] payload = ByteBuffer.allocate(23)
                         .putLong(777L)
                         .putFloat(1.25f).putFloat(65.5f).putFloat(-3.75f)
-                        .put((byte) 32).put((byte) 64).put((byte) 128)
+                        .put((byte) 32).put((byte) 128).put((byte) 64)
                         .array();
                 assertArrayEquals(payload, Arrays.copyOfRange(packet.getBuffer(), 1, packet.getBuffer().length));
             }
@@ -121,6 +122,7 @@ class Legacy014PacketTest {
                     () -> assertEquals(packet.headYaw, decoded.headYaw),
                     () -> assertEquals(packet.pitch, decoded.pitch),
                     () -> assertEquals(protocol >= ProtocolInfo.v1_1_0 ? packet.flags : 0, decoded.flags),
+                    () -> assertEquals(protocol >= ProtocolInfo.v1_1_1 ? packet.secondFlags : false, decoded.secondFlags),
                     () -> assertEquals(packet.getBuffer().length, decoded.getOffset())
             );
         }
@@ -432,12 +434,14 @@ class Legacy014PacketTest {
     }
 
     @Test
-    @DisplayName("RemoveBlock 应按 0.14.3 旧整型坐标解码")
+    @DisplayName("RemoveBlock 应按 0.14.3 旧 eid 与整型坐标布局解码")
     void removeBlockShouldDecodeClassic0143IntegerCoordinates() {
+        long eid = 123456789L;
         BinaryStream input = new BinaryStream();
+        input.putLong(eid);
         input.putInt(12);
-        input.putInt(65);
         input.putInt(-3);
+        input.putByte((byte) 65);
 
         RemoveBlockPacket packet = new RemoveBlockPacket();
         packet.protocol = ProtocolInfo.v0_14_3;
@@ -445,9 +449,12 @@ class Legacy014PacketTest {
         packet.decode();
 
         assertAll(
+                () -> assertEquals(17, input.getBuffer().length),
+                () -> assertEquals(eid, packet.eid),
                 () -> assertEquals(12, packet.x),
                 () -> assertEquals(65, packet.y),
-                () -> assertEquals(-3, packet.z)
+                () -> assertEquals(-3, packet.z),
+                () -> assertEquals(17, packet.getOffset())
         );
     }
 
@@ -860,8 +867,8 @@ class Legacy014PacketTest {
         expected.putFloat(0.1f);
         expected.putFloat(0.2f);
         expected.putFloat(0.3f);
-        expected.putFloat(90f);
         expected.putFloat(45f);
+        expected.putFloat(90f);
         expected.putByte((byte) 0);
         expected.putByte((byte) (1 << Entity.DATA_FLAG_SPRINTING));
         expected.putByte((byte) ((1 << 5) | 1));
@@ -886,22 +893,51 @@ class Legacy014PacketTest {
     }
 
     @Test
-    @DisplayName("AdventureSettings 应按 0.14.x 标志位编码")
+    @DisplayName("AdventureSettings 应按 0.14.x 旧标志位与真实权限值编码")
     void adventureSettingsShouldUseClassic014Flags() {
         AdventureSettingsPacket packet = new AdventureSettingsPacket();
         packet.protocol = ProtocolInfo.v0_14_2;
         packet.worldImmutable = true;
+        packet.noPvp = true;
+        packet.noPvm = true;
+        packet.noMvp = true;
         packet.autoJump = true;
         packet.allowFlight = true;
         packet.noClip = true;
+        packet.userPermission = 1;
+        packet.globalPermission = 3;
         packet.encode();
 
         BinaryStream expected = new BinaryStream();
-        expected.putInt(0x01 | 0x40 | 0x80 | 0x100);
-        expected.putInt(2);
-        expected.putInt(2);
+        expected.putInt(0x01 | 0x02 | 0x04 | 0x08 | 0x40 | 0x80 | 0x100);
+        expected.putInt(1);
+        expected.putInt(3);
 
         assertArrayEquals(expected.getBuffer(), Arrays.copyOfRange(packet.getBuffer(), 1, packet.getBuffer().length));
+
+        BinaryStream input = new BinaryStream();
+        input.putInt(0x01 | 0x02 | 0x04 | 0x08 | 0x40 | 0x80 | 0x100);
+        input.putInt(1);
+        input.putInt(3);
+        AdventureSettingsPacket decoded = new AdventureSettingsPacket();
+        decoded.protocol = ProtocolInfo.v0_14_2;
+        decoded.setBuffer(input.getBuffer(), 0);
+        decoded.decode();
+
+        assertAll(
+                () -> assertEquals(1, decoded.userPermission),
+                () -> assertEquals(3, decoded.globalPermission),
+                () -> assertTrue(decoded.worldImmutable),
+                () -> assertTrue(decoded.noPvp),
+                () -> assertTrue(decoded.noPvm),
+                () -> assertTrue(decoded.noMvp),
+                () -> assertTrue(decoded.autoJump),
+                () -> assertTrue(decoded.allowFlight),
+                () -> assertTrue(decoded.noClip),
+                () -> assertFalse(decoded.worldBuilder),
+                () -> assertFalse(decoded.isFlying),
+                () -> assertFalse(decoded.muted)
+        );
     }
 
     @Test

@@ -14,10 +14,12 @@ import cn.nukkit.network.Network;
 import cn.nukkit.network.protocol.*;
 import cn.nukkit.plugin.PluginManager;
 import cn.nukkit.resourcepacks.ResourcePack;
+import cn.nukkit.utils.Binary;
 import cn.nukkit.utils.BinaryStream;
 import cn.nukkit.utils.Config;
 import cn.nukkit.utils.MainLogger;
 import cn.nukkit.utils.RuleData;
+import cn.nukkit.utils.Zlib;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import sun.misc.Unsafe;
@@ -96,19 +98,56 @@ class Legacy100PacketTest {
     }
 
     @Test
-    @DisplayName("UseItem 应兼容 1.0.0.0 未包含 blockId 的布局")
-    void useItemShouldDecodeInitial100LayoutWithoutBlockId() {
+    @DisplayName("UseItem 92 与 100 应包含 interactBlockId 与 VarInt slot")
+    void useItemShouldDecodeInitial100LayoutWithBlockId() {
+        BinaryStream input = new BinaryStream();
+        input.putByte((byte) 0);
+        input.putBlockCoords(1, 64, -2);
+        input.putUnsignedVarInt(7);
+        input.putVarInt(3);
+        input.putVector3f(0.1f, 0.2f, 0.3f);
+        input.putVector3f(10.0f, 65.0f, -1.5f);
+        input.putVarInt(5);
+        input.putSlot(Item.get(Item.STONE, 0, 1), ProtocolInfo.v1_0_0_0);
+
+        UseItemPacket packet = new UseItemPacket();
+        packet.protocol = ProtocolInfo.v1_0_0_0;
+        packet.setBuffer(input.getBuffer(), 1);
+        packet.decode();
+
+        UseItemPacket packet100 = new UseItemPacket();
+        packet100.protocol = ProtocolInfo.v1_0_0;
+        packet100.setBuffer(input.getBuffer(), 1);
+        packet100.decode();
+
+        assertAll(
+                () -> assertEquals(1, packet.x),
+                () -> assertEquals(64, packet.y),
+                () -> assertEquals(-2, packet.z),
+                () -> assertEquals(7, packet.interactBlockId),
+                () -> assertEquals(3, packet.face),
+                () -> assertEquals(5, packet.slot),
+                () -> assertEquals(Item.STONE, packet.item.getId()),
+                () -> assertEquals(1, packet.item.getCount()),
+                () -> assertEquals(7, packet100.interactBlockId),
+                () -> assertEquals(5, packet100.slot)
+        );
+    }
+
+    @Test
+    @DisplayName("UseItem 91 不应包含 interactBlockId")
+    void useItemShouldDecode0160LayoutWithoutBlockId() {
         BinaryStream input = new BinaryStream();
         input.putByte((byte) 0);
         input.putBlockCoords(1, 64, -2);
         input.putVarInt(3);
         input.putVector3f(0.1f, 0.2f, 0.3f);
         input.putVector3f(10.0f, 65.0f, -1.5f);
-        input.putByte((byte) 5);
-        input.putSlot(Item.get(Item.STONE, 0, 1));
+        input.putVarInt(5);
+        input.putSlot(Item.get(Item.STONE, 0, 1), ProtocolInfo.v0_16_0);
 
         UseItemPacket packet = new UseItemPacket();
-        packet.protocol = ProtocolInfo.v1_0_0_0;
+        packet.protocol = ProtocolInfo.v0_16_0;
         packet.setBuffer(input.getBuffer(), 1);
         packet.decode();
 
@@ -142,7 +181,7 @@ class Legacy100PacketTest {
         BinaryStream expected = new BinaryStream();
         expected.putByte(PlayerListPacket.TYPE_ADD);
         expected.putUnsignedVarInt(1);
-        expected.putUUID(uuid);
+        expected.putUUID(uuid, ProtocolInfo.v1_1_0);
         expected.putVarLong(321L);
         expected.putString("Modern110");
         expected.putString(Skin.MODEL_ALEX);
@@ -209,8 +248,8 @@ class Legacy100PacketTest {
     }
 
     @Test
-    @DisplayName("LoginPacket 应按 1.1.0 原始字符串布局解码")
-    void loginPacketShouldDecode110RawChainPayload() {
+    @DisplayName("LoginPacket 110 应按 zlib 压缩负载解码，111 为原始负载")
+    void loginPacketShouldDecode110CompressedAnd111RawPayload() throws Exception {
         byte[] skinData = new byte[Skin.SINGLE_SKIN_SIZE];
         Arrays.fill(skinData, (byte) 7);
 
@@ -227,27 +266,42 @@ class Legacy100PacketTest {
         payload.putLInt(tokenBytes.length);
         payload.put(tokenBytes);
 
-        BinaryStream input = new BinaryStream();
-        input.putInt(ProtocolInfo.v1_1_0);
-        input.putByte((byte) 0);
-        input.putByteArray(payload.getBuffer());
+        byte[] compressed = Zlib.deflate(payload.getBuffer());
+        BinaryStream input110 = new BinaryStream();
+        input110.putInt(ProtocolInfo.v1_1_0);
+        input110.putByte((byte) 0);
+        input110.putByteArray(compressed);
 
-        LoginPacket packet = new LoginPacket();
-        packet.protocol = ProtocolInfo.v1_1_0;
-        packet.setBuffer(input.getBuffer(), 0);
-        packet.decode();
+        LoginPacket packet110 = new LoginPacket();
+        packet110.protocol = ProtocolInfo.v1_1_0;
+        packet110.setBuffer(input110.getBuffer(), 0);
+        packet110.decode();
+
+        BinaryStream input111 = new BinaryStream();
+        input111.putInt(ProtocolInfo.v1_1_1);
+        input111.putByte((byte) 0);
+        input111.putByteArray(payload.getBuffer());
+
+        LoginPacket packet111 = new LoginPacket();
+        packet111.protocol = ProtocolInfo.v1_1_1;
+        packet111.setBuffer(input111.getBuffer(), 0);
+        packet111.decode();
 
         assertAll(
-                () -> assertEquals(ProtocolInfo.v1_1_0, packet.getProtocol()),
-                () -> assertEquals(123L, packet.clientId),
-                () -> assertNotNull(packet.getSkin()),
-                () -> assertEquals(Skin.MODEL_ALEX, packet.getSkin().getModel()),
-                () -> assertArrayEquals(skinData, packet.getSkin().getData())
+                () -> assertEquals(ProtocolInfo.v1_1_0, packet110.getProtocol()),
+                () -> assertEquals(123L, packet110.clientId),
+                () -> assertNotNull(packet110.getSkin()),
+                () -> assertEquals(Skin.MODEL_ALEX, packet110.getSkin().getModel()),
+                () -> assertArrayEquals(skinData, packet110.getSkin().getData()),
+                () -> assertEquals(ProtocolInfo.v1_1_1, packet111.getProtocol()),
+                () -> assertEquals(123L, packet111.clientId),
+                () -> assertEquals(Skin.MODEL_ALEX, packet111.getSkin().getModel()),
+                () -> assertArrayEquals(skinData, packet111.getSkin().getData())
         );
     }
 
     @Test
-    @DisplayName("ResourcePacksInfo 应匹配 GenisysPro 的 1.1 布局")
+    @DisplayName("ResourcePacksInfo 110 应使用 VarInt 计数与 VarInt64 大小且无第 4 串")
     void resourcePacksInfoShouldMatchGenisysPro110Layout() {
         TestResourcePack pack = new TestResourcePack("test-pack", "1.0.0", 321, new byte[]{1, 2, 3});
 
@@ -259,13 +313,62 @@ class Legacy100PacketTest {
 
         BinaryStream expected = new BinaryStream();
         expected.putBoolean(true);
-        expected.putLShort(0);
-        expected.putLShort(1);
+        expected.putUnsignedVarInt(0);
+        expected.putUnsignedVarInt(1);
         expected.putString("test-pack");
         expected.putString("1.0.0");
-        expected.putLLong(321);
+        expected.putUnsignedVarLong(321);
 
         assertArrayEquals(expected.getBuffer(), Arrays.copyOfRange(packet.getBuffer(), 1, packet.getBuffer().length));
+    }
+
+    @Test
+    @DisplayName("ResourcePacksInfo 106/107/108/111 应追加第 4 个空字符串")
+    void resourcePacksInfoShouldAppendExtraStringOn106To108And111() {
+        TestResourcePack pack = new TestResourcePack("test-pack", "1.0.0", 321, new byte[]{1, 2, 3});
+        for (int protocol : new int[]{106, 107, 108, 111}) {
+            ResourcePacksInfoPacket packet = new ResourcePacksInfoPacket();
+            packet.protocol = protocol;
+            packet.mustAccept = false;
+            packet.behaviourPackEntries = new ResourcePack[]{pack};
+            packet.encode();
+
+            BinaryStream expected = new BinaryStream();
+            expected.putBoolean(false);
+            expected.putLShort(1);
+            expected.putString("test-pack");
+            expected.putString("1.0.0");
+            expected.putLLong(321);
+            expected.putString("");
+            expected.putLShort(0);
+
+            assertArrayEquals(expected.getBuffer(), Arrays.copyOfRange(packet.getBuffer(), 1, packet.getBuffer().length),
+                    "protocol=" + protocol);
+        }
+    }
+
+    @Test
+    @DisplayName("ResourcePacksInfo 102/105 不应追加第 4 个字符串")
+    void resourcePacksInfoShouldNotAppendExtraStringOn102And105() {
+        TestResourcePack pack = new TestResourcePack("test-pack", "1.0.0", 321, new byte[]{1, 2, 3});
+        for (int protocol : new int[]{102, 105}) {
+            ResourcePacksInfoPacket packet = new ResourcePacksInfoPacket();
+            packet.protocol = protocol;
+            packet.mustAccept = false;
+            packet.behaviourPackEntries = new ResourcePack[]{pack};
+            packet.encode();
+
+            BinaryStream expected = new BinaryStream();
+            expected.putBoolean(false);
+            expected.putLShort(1);
+            expected.putString("test-pack");
+            expected.putString("1.0.0");
+            expected.putLLong(321);
+            expected.putLShort(0);
+
+            assertArrayEquals(expected.getBuffer(), Arrays.copyOfRange(packet.getBuffer(), 1, packet.getBuffer().length),
+                    "protocol=" + protocol);
+        }
     }
 
     @Test
@@ -292,11 +395,31 @@ class Legacy100PacketTest {
         assertArrayEquals(expected.getBuffer(), Arrays.copyOfRange(packet.getBuffer(), 1, packet.getBuffer().length));
     }
 
-    @Test
-    @DisplayName("StartGame 应匹配 GenisysPro 的 1.1 布局")
-    void startGameShouldMatchGenisysPro110Layout() {
+    private static void putStartGameBody(BinaryStream expected, StartGamePacket packet) {
+        expected.putVector3f(packet.x, packet.y, packet.z);
+        expected.putLFloat(packet.pitch);
+        expected.putLFloat(packet.yaw);
+        expected.putVarInt(packet.seed);
+        expected.putVarInt(packet.dimension);
+        expected.putVarInt(packet.generator);
+        expected.putVarInt(packet.gamemode);
+        expected.putVarInt(packet.difficulty);
+        expected.putBlockCoords(packet.spawnX, packet.spawnY, packet.spawnZ);
+        expected.putBoolean(packet.hasAchievementsDisabled);
+        expected.putVarInt(packet.dayCycleStopTime);
+        expected.putBoolean(packet.eduMode);
+        expected.putLFloat(packet.rainLevel);
+        expected.putLFloat(packet.lightningLevel);
+        expected.putBoolean(packet.commandsEnabled);
+        expected.putBoolean(packet.isTexturePacksRequired);
+        expected.putUnsignedVarInt(packet.ruleDatas.length);
+        expected.putString(packet.levelId);
+        expected.putString(packet.worldName);
+    }
+
+    private static StartGamePacket newModernStartGamePacket(int protocol) {
         StartGamePacket packet = new StartGamePacket();
-        packet.protocol = ProtocolInfo.v1_1_0;
+        packet.protocol = protocol;
         packet.entityUniqueId = 1;
         packet.entityRuntimeId = 2;
         packet.playerGamemode = 3;
@@ -324,32 +447,57 @@ class Legacy100PacketTest {
         packet.levelId = "world-id";
         packet.worldName = "Retro";
         packet.premiumWorldTemplateId = "";
+        return packet;
+    }
+
+    @Test
+    @DisplayName("StartGame 110 应匹配无 playerGamemode 与双字符串的 1.1.0 布局")
+    void startGameShouldMatchGenisysPro110Layout() {
+        StartGamePacket packet = newModernStartGamePacket(ProtocolInfo.v1_1_0);
         packet.encode();
 
         BinaryStream expected = new BinaryStream();
         expected.putVarLong(1);
-        expected.putVarLong(2);
+        expected.putUnsignedVarLong(2);
+        putStartGameBody(expected, packet);
+
+        assertArrayEquals(expected.getBuffer(), Arrays.copyOfRange(packet.getBuffer(), 1, packet.getBuffer().length));
+    }
+
+    @Test
+    @DisplayName("StartGame 111 应含 playerGamemode 与三个字符串")
+    void startGameShouldIncludePlayerGamemodeAndThreeStringsOn111() {
+        StartGamePacket packet = newModernStartGamePacket(ProtocolInfo.v1_1_1);
+        packet.premiumWorldTemplateId = "tpl";
+        packet.encode();
+
+        BinaryStream expected = new BinaryStream();
+        expected.putVarLong(1);
+        expected.putUnsignedVarLong(2);
         expected.putVarInt(3);
-        expected.putVector3f(1.25f, 64.5f, -3.75f);
-        expected.putLFloat(10.5f);
-        expected.putLFloat(20.25f);
-        expected.putVarInt(42);
-        expected.putVarInt(1);
-        expected.putVarInt(2);
-        expected.putVarInt(4);
-        expected.putVarInt(5);
-        expected.putBlockCoords(10, 64, -8);
+        putStartGameBody(expected, packet);
+        expected.putString("tpl");
+
+        assertArrayEquals(expected.getBuffer(), Arrays.copyOfRange(packet.getBuffer(), 1, packet.getBuffer().length));
+    }
+
+    @Test
+    @DisplayName("StartGame 113 应在三字符串后追加 unknown 与 currentTick")
+    void startGameShouldAppendUnknownAndTickOn113() {
+        StartGamePacket packet = newModernStartGamePacket(ProtocolInfo.v1_1_3);
+        packet.premiumWorldTemplateId = "tpl";
+        packet.unknown = true;
+        packet.currentTick = 1234567890123L;
+        packet.encode();
+
+        BinaryStream expected = new BinaryStream();
+        expected.putVarLong(1);
+        expected.putUnsignedVarLong(2);
+        expected.putVarInt(3);
+        putStartGameBody(expected, packet);
+        expected.putString("tpl");
         expected.putBoolean(true);
-        expected.putVarInt(-1);
-        expected.putBoolean(false);
-        expected.putLFloat(0.25f);
-        expected.putLFloat(0.5f);
-        expected.putBoolean(true);
-        expected.putBoolean(false);
-        expected.putUnsignedVarInt(0);
-        expected.putString("world-id");
-        expected.putString("Retro");
-        expected.putString("");
+        expected.putLLong(1234567890123L);
 
         assertArrayEquals(expected.getBuffer(), Arrays.copyOfRange(packet.getBuffer(), 1, packet.getBuffer().length));
     }
@@ -395,7 +543,7 @@ class Legacy100PacketTest {
         expected.putUnsignedVarInt(ContainerSetContentPacket.SPECIAL_INVENTORY);
         expected.putVarLong(321L);
         expected.putUnsignedVarInt(1);
-        expected.putSlot(Item.get(Item.STONE, 0, 2));
+        expected.putSlot(Item.get(Item.STONE, 0, 2), ProtocolInfo.v1_1_0);
         expected.putUnsignedVarInt(1);
         expected.putVarInt(3);
 
@@ -416,7 +564,7 @@ class Legacy100PacketTest {
         BinaryStream expected = new BinaryStream();
         expected.putByte(ContainerSetContentPacket.SPECIAL_INVENTORY);
         expected.putUnsignedVarInt(1);
-        expected.putSlot(Item.get(Item.STONE, 0, 2));
+        expected.putSlot(Item.get(Item.STONE, 0, 2), ProtocolInfo.v1_0_0_0);
         expected.putUnsignedVarInt(1);
         expected.putVarInt(3);
 
@@ -489,9 +637,16 @@ class Legacy100PacketTest {
         packet100.windowId = 119;
         packet100.encode();
 
+        BinaryStream expected016 = new BinaryStream();
+        expected016.putUnsignedVarLong(7L);
+        expected016.putSlot(Item.get(Item.STONE_SWORD, 0, 1), ProtocolInfo.v0_16_0);
+        expected016.putByte((byte) 1);
+        expected016.putByte((byte) 2);
+        expected016.putByte((byte) 119);
+
         BinaryStream expected100 = new BinaryStream();
-        expected100.putVarLong(7L);
-        expected100.putSlot(Item.get(Item.STONE_SWORD, 0, 1));
+        expected100.putUnsignedVarLong(7L);
+        expected100.putSlot(Item.get(Item.STONE_SWORD, 0, 1), ProtocolInfo.v1_0_0_0);
         expected100.putByte((byte) 1);
         expected100.putByte((byte) 2);
         expected100.putByte((byte) 119);
@@ -505,15 +660,22 @@ class Legacy100PacketTest {
         packet110.windowId = 119;
         packet110.encode();
 
+        BinaryStream expected110 = new BinaryStream();
+        expected110.putUnsignedVarLong(7L);
+        expected110.putSlot(Item.get(Item.STONE_SWORD, 0, 1), ProtocolInfo.v1_1_0);
+        expected110.putByte((byte) 1);
+        expected110.putByte((byte) 2);
+        expected110.putByte((byte) 119);
+
         assertAll(
-                () -> assertArrayEquals(expected100.getBuffer(), Arrays.copyOfRange(packet016.getBuffer(), 1, packet016.getBuffer().length)),
+                () -> assertArrayEquals(expected016.getBuffer(), Arrays.copyOfRange(packet016.getBuffer(), 1, packet016.getBuffer().length)),
                 () -> assertArrayEquals(expected100.getBuffer(), Arrays.copyOfRange(packet100.getBuffer(), 1, packet100.getBuffer().length)),
-                () -> assertArrayEquals(expected100.getBuffer(), Arrays.copyOfRange(packet110.getBuffer(), 1, packet110.getBuffer().length))
+                () -> assertArrayEquals(expected110.getBuffer(), Arrays.copyOfRange(packet110.getBuffer(), 1, packet110.getBuffer().length))
         );
     }
 
     @Test
-    @DisplayName("MovePlayer 应在 1.1.0 使用 GenisysPro 的尾部 runtime id 布局")
+    @DisplayName("MovePlayer 100 与 110 不应附带 ridingEid 且 eid 为无符号 VarLong")
     void movePlayerShouldUseGenisysPro110Layout() {
         MovePlayerPacket packet100 = new MovePlayerPacket();
         packet100.protocol = ProtocolInfo.v1_0_0_0;
@@ -530,7 +692,7 @@ class Legacy100PacketTest {
         packet100.encode();
 
         BinaryStream expected100 = new BinaryStream();
-        expected100.putVarLong(11L);
+        expected100.putUnsignedVarLong(11L);
         expected100.putVector3f(1.25f, 64.0f, -2.5f);
         expected100.putLFloat(12.5f);
         expected100.putLFloat(56.5f);
@@ -553,14 +715,13 @@ class Legacy100PacketTest {
         packet110.encode();
 
         BinaryStream expected110 = new BinaryStream();
-        expected110.putVarLong(11L);
+        expected110.putUnsignedVarLong(11L);
         expected110.putVector3f(1.25f, 64.0f, -2.5f);
         expected110.putLFloat(12.5f);
         expected110.putLFloat(56.5f);
         expected110.putLFloat(34.5f);
         expected110.putByte(MovePlayerPacket.MODE_NORMAL);
         expected110.putBoolean(true);
-        expected110.putVarLong(99L);
 
         assertAll(
                 () -> assertArrayEquals(expected100.getBuffer(), Arrays.copyOfRange(packet100.getBuffer(), 1, packet100.getBuffer().length)),
@@ -569,17 +730,79 @@ class Legacy100PacketTest {
     }
 
     @Test
+    @DisplayName("MovePlayer 111 应附带 ridingEid，112/113 rotation 模式应附带两个 LInt")
+    void movePlayerShouldIncludeRidingAndTeleportFieldsOn111To113() {
+        MovePlayerPacket packet111 = new MovePlayerPacket();
+        packet111.protocol = ProtocolInfo.v1_1_1;
+        packet111.eid = 11L;
+        packet111.x = 1.25f;
+        packet111.y = 64.0f;
+        packet111.z = -2.5f;
+        packet111.pitch = 12.5f;
+        packet111.yaw = 56.5f;
+        packet111.headYaw = 34.5f;
+        packet111.mode = MovePlayerPacket.MODE_ROTATION;
+        packet111.onGround = true;
+        packet111.ridingEid = 99L;
+        packet111.encode();
+
+        BinaryStream expected111 = new BinaryStream();
+        expected111.putUnsignedVarLong(11L);
+        expected111.putVector3f(1.25f, 64.0f, -2.5f);
+        expected111.putLFloat(12.5f);
+        expected111.putLFloat(56.5f);
+        expected111.putLFloat(34.5f);
+        expected111.putByte(MovePlayerPacket.MODE_ROTATION);
+        expected111.putBoolean(true);
+        expected111.putUnsignedVarLong(99L);
+
+        assertArrayEquals(expected111.getBuffer(), Arrays.copyOfRange(packet111.getBuffer(), 1, packet111.getBuffer().length));
+
+        for (int protocol : new int[]{ProtocolInfo.v1_1_2, ProtocolInfo.v1_1_3}) {
+            MovePlayerPacket packet = new MovePlayerPacket();
+            packet.protocol = protocol;
+            packet.eid = 11L;
+            packet.x = 1.25f;
+            packet.y = 64.0f;
+            packet.z = -2.5f;
+            packet.pitch = 12.5f;
+            packet.yaw = 56.5f;
+            packet.headYaw = 34.5f;
+            packet.mode = MovePlayerPacket.MODE_ROTATION;
+            packet.onGround = true;
+            packet.ridingEid = 99L;
+            packet.teleportX = 1234;
+            packet.teleportY = -5678;
+            packet.encode();
+
+            BinaryStream expected = new BinaryStream();
+            expected.putUnsignedVarLong(11L);
+            expected.putVector3f(1.25f, 64.0f, -2.5f);
+            expected.putLFloat(12.5f);
+            expected.putLFloat(56.5f);
+            expected.putLFloat(34.5f);
+            expected.putByte(MovePlayerPacket.MODE_ROTATION);
+            expected.putBoolean(true);
+            expected.putUnsignedVarLong(99L);
+            expected.putLInt(1234);
+            expected.putLInt(-5678);
+
+            assertArrayEquals(expected.getBuffer(), Arrays.copyOfRange(packet.getBuffer(), 1, packet.getBuffer().length),
+                    "protocol=" + protocol);
+        }
+    }
+
+    @Test
     @DisplayName("MovePlayer 应按 1.1.0 的 rotation 布局解码而不读取额外 teleport 整数")
     void movePlayerShouldDecodeRotationLayoutOn110() {
         BinaryStream input = new BinaryStream();
-        input.putVarLong(21L);
+        input.putUnsignedVarLong(21L);
         input.putVector3f(1.25f, 64.0f, -2.5f);
         input.putLFloat(12.5f);
         input.putLFloat(56.5f);
         input.putLFloat(34.5f);
         input.putByte(MovePlayerPacket.MODE_ROTATION);
         input.putBoolean(true);
-        input.putVarLong(77L);
 
         MovePlayerPacket packet = new MovePlayerPacket();
         packet.protocol = ProtocolInfo.v1_1_0;
@@ -596,12 +819,61 @@ class Legacy100PacketTest {
                 () -> assertEquals(34.5f, packet.headYaw, 0.0001f),
                 () -> assertEquals(MovePlayerPacket.MODE_ROTATION, packet.mode),
                 () -> assertTrue(packet.onGround),
-                () -> assertEquals(77L, packet.ridingEid)
+                () -> assertEquals(0L, packet.ridingEid)
         );
     }
 
     @Test
-    @DisplayName("MoveEntity 应在 1.1.0 使用 GenisysPro 的尾部 flags 布局")
+    @DisplayName("MovePlayer 111/112/113 应解码 ridingEid 与 rotation teleport 整数")
+    void movePlayerShouldDecodeRidingAndTeleportFieldsOn111To113() {
+        BinaryStream input = new BinaryStream();
+        input.putUnsignedVarLong(21L);
+        input.putVector3f(1.25f, 64.0f, -2.5f);
+        input.putLFloat(12.5f);
+        input.putLFloat(56.5f);
+        input.putLFloat(34.5f);
+        input.putByte(MovePlayerPacket.MODE_ROTATION);
+        input.putBoolean(true);
+        input.putUnsignedVarLong(77L);
+
+        MovePlayerPacket packet111 = new MovePlayerPacket();
+        packet111.protocol = ProtocolInfo.v1_1_1;
+        packet111.setBuffer(input.getBuffer(), 0);
+        packet111.decode();
+        assertAll(
+                () -> assertEquals(21L, packet111.eid),
+                () -> assertEquals(77L, packet111.ridingEid),
+                () -> assertEquals(0, packet111.teleportX),
+                () -> assertEquals(0, packet111.teleportY)
+        );
+
+        BinaryStream input112 = new BinaryStream();
+        input112.putUnsignedVarLong(21L);
+        input112.putVector3f(1.25f, 64.0f, -2.5f);
+        input112.putLFloat(12.5f);
+        input112.putLFloat(56.5f);
+        input112.putLFloat(34.5f);
+        input112.putByte(MovePlayerPacket.MODE_ROTATION);
+        input112.putBoolean(true);
+        input112.putUnsignedVarLong(77L);
+        input112.putLInt(1234);
+        input112.putLInt(-5678);
+
+        for (int protocol : new int[]{ProtocolInfo.v1_1_2, ProtocolInfo.v1_1_3}) {
+            MovePlayerPacket packet = new MovePlayerPacket();
+            packet.protocol = protocol;
+            packet.setBuffer(input112.getBuffer(), 0);
+            packet.decode();
+            assertAll("protocol=" + protocol,
+                    () -> assertEquals(77L, packet.ridingEid),
+                    () -> assertEquals(1234, packet.teleportX),
+                    () -> assertEquals(-5678, packet.teleportY)
+            );
+        }
+    }
+
+    @Test
+    @DisplayName("MoveEntity 100/110/111/113 应使用无符号 eid 与 pitch/headYaw/yaw 布局")
     void moveEntityShouldUseGenisysPro110Layout() {
         MoveEntityPacket packet100 = new MoveEntityPacket();
         packet100.protocol = ProtocolInfo.v1_0_0_0;
@@ -615,11 +887,11 @@ class Legacy100PacketTest {
         packet100.encode();
 
         BinaryStream expected100 = new BinaryStream();
-        expected100.putVarLong(11L);
+        expected100.putUnsignedVarLong(11L);
         expected100.putVector3f(1.25f, 64.0f, -2.5f);
         expected100.putByte((byte) (12.5f / (360f / 256f)));
-        expected100.putByte((byte) (56.5f / (360f / 256f)));
         expected100.putByte((byte) (34.5f / (360f / 256f)));
+        expected100.putByte((byte) (56.5f / (360f / 256f)));
 
         MoveEntityPacket packet110 = new MoveEntityPacket();
         packet110.protocol = ProtocolInfo.v1_1_0;
@@ -634,17 +906,44 @@ class Legacy100PacketTest {
         packet110.encode();
 
         BinaryStream expected110 = new BinaryStream();
-        expected110.putVarLong(11L);
+        expected110.putUnsignedVarLong(11L);
         expected110.putVector3f(1.25f, 64.0f, -2.5f);
         expected110.putByte((byte) (12.5f / (360f / 256f)));
-        expected110.putByte((byte) (56.5f / (360f / 256f)));
         expected110.putByte((byte) (34.5f / (360f / 256f)));
+        expected110.putByte((byte) (56.5f / (360f / 256f)));
         expected110.putByte((byte) 0);
 
         assertAll(
                 () -> assertArrayEquals(expected100.getBuffer(), Arrays.copyOfRange(packet100.getBuffer(), 1, packet100.getBuffer().length)),
                 () -> assertArrayEquals(expected110.getBuffer(), Arrays.copyOfRange(packet110.getBuffer(), 1, packet110.getBuffer().length))
         );
+
+        for (int protocol : new int[]{ProtocolInfo.v1_1_1, ProtocolInfo.v1_1_3}) {
+            MoveEntityPacket packet = new MoveEntityPacket();
+            packet.protocol = protocol;
+            packet.eid = 11L;
+            packet.x = 1.25f;
+            packet.y = 64.0f;
+            packet.z = -2.5f;
+            packet.pitch = 12.5f;
+            packet.yaw = 56.5f;
+            packet.headYaw = 34.5f;
+            packet.flags = 5;
+            packet.secondFlags = true;
+            packet.encode();
+
+            BinaryStream expected = new BinaryStream();
+            expected.putUnsignedVarLong(11L);
+            expected.putVector3f(1.25f, 64.0f, -2.5f);
+            expected.putByte((byte) (12.5f / (360f / 256f)));
+            expected.putByte((byte) (34.5f / (360f / 256f)));
+            expected.putByte((byte) (56.5f / (360f / 256f)));
+            expected.putByte((byte) 5);
+            expected.putBoolean(true);
+
+            assertArrayEquals(expected.getBuffer(), Arrays.copyOfRange(packet.getBuffer(), 1, packet.getBuffer().length),
+                    "protocol=" + protocol);
+        }
     }
 
     @Test
@@ -728,13 +1027,14 @@ class Legacy100PacketTest {
     }
 
     @Test
-    @DisplayName("AdventureSettings 应从 1.1.0 开始编码 muted 标记")
+    @DisplayName("AdventureSettings 110 不编码 isFlying bit9，111 编码 bit9，110+ 编码 muted")
     void adventureSettingsShouldOnlyEncodeMutedFlagOn110() {
         AdventureSettingsPacket packet100 = new AdventureSettingsPacket();
         packet100.protocol = ProtocolInfo.v1_0_0_0;
         packet100.worldImmutable = true;
         packet100.autoJump = true;
         packet100.muted = true;
+        packet100.isFlying = true;
         packet100.userPermission = 1;
         packet100.encode();
 
@@ -747,6 +1047,7 @@ class Legacy100PacketTest {
         packet110.worldImmutable = true;
         packet110.autoJump = true;
         packet110.muted = true;
+        packet110.isFlying = true;
         packet110.userPermission = 1;
         packet110.encode();
 
@@ -754,9 +1055,37 @@ class Legacy100PacketTest {
         expected110.putUnsignedVarInt((1 << 0) | (1 << 5) | (1 << 10));
         expected110.putUnsignedVarInt(1);
 
+        AdventureSettingsPacket packet111 = new AdventureSettingsPacket();
+        packet111.protocol = ProtocolInfo.v1_1_1;
+        packet111.worldImmutable = true;
+        packet111.autoJump = true;
+        packet111.muted = true;
+        packet111.isFlying = true;
+        packet111.userPermission = 1;
+        packet111.encode();
+
+        BinaryStream expected111 = new BinaryStream();
+        expected111.putUnsignedVarInt((1 << 0) | (1 << 5) | (1 << 9) | (1 << 10));
+        expected111.putUnsignedVarInt(1);
+
+        AdventureSettingsPacket decoded110 = new AdventureSettingsPacket();
+        decoded110.protocol = ProtocolInfo.v1_1_0;
+        decoded110.setBuffer(expected110.getBuffer(), 0);
+        decoded110.decode();
+
+        AdventureSettingsPacket decoded111 = new AdventureSettingsPacket();
+        decoded111.protocol = ProtocolInfo.v1_1_1;
+        decoded111.setBuffer(expected111.getBuffer(), 0);
+        decoded111.decode();
+
         assertAll(
                 () -> assertArrayEquals(expected100.getBuffer(), Arrays.copyOfRange(packet100.getBuffer(), 1, packet100.getBuffer().length)),
-                () -> assertArrayEquals(expected110.getBuffer(), Arrays.copyOfRange(packet110.getBuffer(), 1, packet110.getBuffer().length))
+                () -> assertArrayEquals(expected110.getBuffer(), Arrays.copyOfRange(packet110.getBuffer(), 1, packet110.getBuffer().length)),
+                () -> assertArrayEquals(expected111.getBuffer(), Arrays.copyOfRange(packet111.getBuffer(), 1, packet111.getBuffer().length)),
+                () -> assertFalse(decoded110.isFlying),
+                () -> assertTrue(decoded110.muted),
+                () -> assertTrue(decoded111.isFlying),
+                () -> assertTrue(decoded111.muted)
         );
     }
 
@@ -789,8 +1118,8 @@ class Legacy100PacketTest {
     }
 
     @Test
-    @DisplayName("0.16.0 的 whisper 不应被误编码为 1.0.0 布局")
-    void textPacketWhisperShouldNotUse100LayoutOn0160() {
+    @DisplayName("0.16.0 的 whisper 应包含 source")
+    void textPacketWhisperShouldIncludeSourceOn0160() {
         TextPacket packet = new TextPacket();
         packet.protocol = ProtocolInfo.v0_16_0;
         packet.type = TextPacket.TYPE_WHISPER;
@@ -800,115 +1129,273 @@ class Legacy100PacketTest {
 
         BinaryStream expected = new BinaryStream();
         expected.putByte(TextPacket.TYPE_WHISPER);
+        expected.putString("Alice");
         expected.putString("Hello");
 
         assertArrayEquals(expected.getBuffer(), Arrays.copyOfRange(packet.getBuffer(), 1, packet.getBuffer().length));
     }
 
     @Test
-    @DisplayName("AddEntity 应在 1.0.0 与 1.1.0 使用旧属性列表布局")
-    void addEntityShouldUseLegacyAttributeLayoutOn100And110() {
-        Attribute.init();
-        Attribute health = Attribute.getAttribute(Attribute.MAX_HEALTH).setValue(18f);
-        EntityMetadata metadata = new EntityMetadata().putLong(Entity.DATA_FLAGS, 1L << Entity.DATA_FLAG_SPRINTING);
+    @DisplayName("TextPacket announcement 在 92+ 不降级并包含 source，91 及以下降级")
+    void textPacketAnnouncementShouldNotDowngradeOn92AndAbove() {
+        for (int protocol : new int[]{ProtocolInfo.v1_0_0_0, ProtocolInfo.v1_0_0, ProtocolInfo.v1_0_7, ProtocolInfo.v1_1_0, ProtocolInfo.v1_1_3}) {
+            TextPacket packet = new TextPacket();
+            packet.protocol = protocol;
+            packet.type = TextPacket.TYPE_ANNOUNCEMENT;
+            packet.source = "Server";
+            packet.message = "Notice";
+            packet.encode();
 
-        AddEntityPacket packet100 = new AddEntityPacket();
-        packet100.protocol = ProtocolInfo.v1_0_0_0;
-        packet100.entityUniqueId = 55L;
-        packet100.entityRuntimeId = 66L;
-        packet100.type = 12;
-        packet100.x = 1.5f;
-        packet100.y = 64.0f;
-        packet100.z = -2.25f;
-        packet100.speedX = 0.1f;
-        packet100.speedY = 0.2f;
-        packet100.speedZ = 0.3f;
-        packet100.pitch = 45f;
-        packet100.yaw = 90f;
-        packet100.attributes = new Attribute[]{health};
-        packet100.metadata = metadata;
-        packet100.encode();
+            BinaryStream expected = new BinaryStream();
+            expected.putByte(TextPacket.TYPE_ANNOUNCEMENT);
+            expected.putString("Server");
+            expected.putString("Notice");
 
-        BinaryStream expected = new BinaryStream();
+            assertArrayEquals(expected.getBuffer(), Arrays.copyOfRange(packet.getBuffer(), 1, packet.getBuffer().length),
+                    "protocol=" + protocol);
+        }
+
+        TextPacket packet91 = new TextPacket();
+        packet91.protocol = ProtocolInfo.v0_16_0;
+        packet91.type = TextPacket.TYPE_ANNOUNCEMENT;
+        packet91.source = "Server";
+        packet91.message = "Notice";
+        packet91.encode();
+
+        BinaryStream expected91 = new BinaryStream();
+        expected91.putByte(TextPacket.TYPE_SYSTEM);
+        expected91.putString("Notice");
+
+        assertArrayEquals(expected91.getBuffer(), Arrays.copyOfRange(packet91.getBuffer(), 1, packet91.getBuffer().length));
+
+        TextPacket packet84 = new TextPacket();
+        packet84.protocol = ProtocolInfo.v0_15_10;
+        packet84.type = TextPacket.TYPE_WHISPER;
+        packet84.source = "Alice";
+        packet84.message = "Hello";
+        packet84.encode();
+
+        BinaryStream expected84 = new BinaryStream();
+        expected84.putByte(TextPacket.TYPE_SYSTEM);
+        expected84.putShort(5);
+        expected84.put("Hello".getBytes(StandardCharsets.UTF_8));
+
+        assertArrayEquals(expected84.getBuffer(), Arrays.copyOfRange(packet84.getBuffer(), 1, packet84.getBuffer().length));
+    }
+
+    @Test
+    @DisplayName("TextPacket 旧协议收到超限 type 应直接返回")
+    void textPacketShouldStopEarlyForUnsupportedTypeOnLegacyProtocol() {
+        BinaryStream input84 = new BinaryStream();
+        input84.putByte(TextPacket.TYPE_WHISPER);
+
+        TextPacket packet84 = new TextPacket();
+        packet84.protocol = ProtocolInfo.v0_15_10;
+        packet84.setBuffer(input84.getBuffer(), 0);
+        packet84.decode();
+
+        BinaryStream input91 = new BinaryStream();
+        input91.putByte(TextPacket.TYPE_ANNOUNCEMENT);
+
+        TextPacket packet91 = new TextPacket();
+        packet91.protocol = ProtocolInfo.v0_16_0;
+        packet91.setBuffer(input91.getBuffer(), 0);
+        packet91.decode();
+
+        assertAll(
+                () -> assertEquals(1, packet84.getOffset()),
+                () -> assertEquals(TextPacket.TYPE_WHISPER, packet84.type),
+                () -> assertEquals(1, packet91.getOffset()),
+                () -> assertEquals(TextPacket.TYPE_ANNOUNCEMENT, packet91.type)
+        );
+    }
+
+    private static void putModernAddEntityExpected(BinaryStream expected, int protocol, Attribute health, EntityMetadata metadata) {
         expected.putVarLong(55L);
-        expected.putVarLong(66L);
+        expected.putUnsignedVarLong(66L);
         expected.putUnsignedVarInt(12);
         expected.putVector3f(1.5f, 64.0f, -2.25f);
         expected.putVector3f(0.1f, 0.2f, 0.3f);
-        expected.putLFloat(45f * (256f / 360f));
-        expected.putLFloat(90f * (256f / 360f));
+        expected.putLFloat(45f);
+        expected.putLFloat(90f);
         expected.putUnsignedVarInt(1);
         expected.putString(health.getName());
         expected.putLFloat(health.getMinValue());
         expected.putLFloat(health.getValue());
         expected.putLFloat(health.getMaxValue());
-        expected.put(cn.nukkit.utils.Binary.writeMetadata(ProtocolInfo.v1_0_0_0, metadata));
+        expected.put(Binary.writeMetadata(protocol, metadata));
         expected.putUnsignedVarInt(0);
-
-        AddEntityPacket packet110 = new AddEntityPacket();
-        packet110.protocol = ProtocolInfo.v1_1_0;
-        packet110.entityUniqueId = 55L;
-        packet110.entityRuntimeId = 66L;
-        packet110.type = 12;
-        packet110.x = 1.5f;
-        packet110.y = 64.0f;
-        packet110.z = -2.25f;
-        packet110.speedX = 0.1f;
-        packet110.speedY = 0.2f;
-        packet110.speedZ = 0.3f;
-        packet110.pitch = 45f;
-        packet110.yaw = 90f;
-        packet110.attributes = new Attribute[]{health};
-        packet110.metadata = metadata;
-        packet110.encode();
-
-        BinaryStream expected110 = new BinaryStream();
-        expected110.putVarLong(55L);
-        expected110.putVarLong(66L);
-        expected110.putUnsignedVarInt(12);
-        expected110.putVector3f(1.5f, 64.0f, -2.25f);
-        expected110.putVector3f(0.1f, 0.2f, 0.3f);
-        expected110.putLFloat(45f * (256f / 360f));
-        expected110.putLFloat(90f * (256f / 360f));
-        expected110.putUnsignedVarInt(1);
-        expected110.putString(health.getName());
-        expected110.putLFloat(health.getMinValue());
-        expected110.putLFloat(health.getValue());
-        expected110.putLFloat(health.getMaxValue());
-        expected110.put(cn.nukkit.utils.Binary.writeMetadata(ProtocolInfo.v1_1_0, metadata));
-        expected110.putUnsignedVarInt(0);
-
-        assertAll(
-                () -> assertArrayEquals(expected.getBuffer(), Arrays.copyOfRange(packet100.getBuffer(), 1, packet100.getBuffer().length)),
-                () -> assertArrayEquals(expected110.getBuffer(), Arrays.copyOfRange(packet110.getBuffer(), 1, packet110.getBuffer().length))
-        );
     }
 
     @Test
-    @DisplayName("AddItemEntity 不应在 1.1.0 追加元数据")
-    void addItemEntityShouldNotAppendMetadataOn110() {
-        AddItemEntityPacket packet = new AddItemEntityPacket();
-        packet.protocol = ProtocolInfo.v1_1_0;
-        packet.entityUniqueId = 77L;
-        packet.entityRuntimeId = 88L;
-        packet.item = Item.get(Item.STONE, 0, 1);
-        packet.x = 1.25f;
-        packet.y = 64.5f;
-        packet.z = -3.75f;
+    @DisplayName("AddEntity 应在 1.0.0、1.1.0 与 0.16.0 使用无符号 runtime 与原始角度")
+    void addEntityShouldUseLegacyAttributeLayoutOn100And110() {
+        Attribute.init();
+        Attribute health = Attribute.getAttribute(Attribute.MAX_HEALTH).setValue(18f);
+        EntityMetadata metadata = new EntityMetadata().putLong(Entity.DATA_FLAGS, 1L << Entity.DATA_FLAG_SPRINTING);
+
+        for (int protocol : new int[]{ProtocolInfo.v0_16_0, ProtocolInfo.v1_0_0_0, ProtocolInfo.v1_1_0, ProtocolInfo.v1_1_3}) {
+            AddEntityPacket packet = new AddEntityPacket();
+            packet.protocol = protocol;
+            packet.entityUniqueId = 55L;
+            packet.entityRuntimeId = 66L;
+            packet.type = 12;
+            packet.x = 1.5f;
+            packet.y = 64.0f;
+            packet.z = -2.25f;
+            packet.speedX = 0.1f;
+            packet.speedY = 0.2f;
+            packet.speedZ = 0.3f;
+            packet.pitch = 45f;
+            packet.yaw = 90f;
+            packet.attributes = new Attribute[]{health};
+            packet.metadata = metadata;
+            packet.encode();
+
+            BinaryStream expected = new BinaryStream();
+            putModernAddEntityExpected(expected, protocol, health, metadata);
+
+            assertArrayEquals(expected.getBuffer(), Arrays.copyOfRange(packet.getBuffer(), 1, packet.getBuffer().length),
+                    "protocol=" + protocol);
+        }
+    }
+
+    @Test
+    @DisplayName("AddEntity 81/82/84 应先 pitch 后 yaw 并写 BE 属性列表")
+    void addEntityShouldEncodeLegacyAnglesAndAttributeListOn81To84() {
+        Attribute.init();
+        Attribute health = Attribute.getAttribute(Attribute.MAX_HEALTH).setValue(18f);
+        EntityMetadata metadata = new EntityMetadata().putLong(Entity.DATA_FLAGS, 1L << Entity.DATA_FLAG_SPRINTING);
+
+        for (int protocol : new int[]{ProtocolInfo.v0_15_0, ProtocolInfo.v0_15_4, ProtocolInfo.v0_15_10}) {
+            AddEntityPacket packet = new AddEntityPacket();
+            packet.protocol = protocol;
+            packet.entityRuntimeId = 777L;
+            packet.type = 12;
+            packet.x = 1.5f;
+            packet.y = 64.0f;
+            packet.z = -2.25f;
+            packet.speedX = 0.1f;
+            packet.speedY = 0.2f;
+            packet.speedZ = 0.3f;
+            packet.pitch = 45f;
+            packet.yaw = 90f;
+            packet.attributes = new Attribute[]{health};
+            packet.metadata = metadata;
+            packet.encode();
+
+            BinaryStream expected = new BinaryStream();
+            expected.putLong(777L);
+            expected.putInt(12);
+            expected.putFloat(1.5f);
+            expected.putFloat(64.0f);
+            expected.putFloat(-2.25f);
+            expected.putFloat(0.1f);
+            expected.putFloat(0.2f);
+            expected.putFloat(0.3f);
+            expected.putFloat(45f);
+            expected.putFloat(90f);
+            expected.putInt(1);
+            byte[] name = health.getName().getBytes(StandardCharsets.UTF_8);
+            expected.putShort(name.length);
+            expected.put(name);
+            expected.putFloat(health.getMinValue());
+            expected.putFloat(health.getValue());
+            expected.putFloat(health.getMaxValue());
+            expected.put(Binary.writeMetadata(protocol, metadata));
+            expected.putShort(0);
+
+            assertArrayEquals(expected.getBuffer(), Arrays.copyOfRange(packet.getBuffer(), 1, packet.getBuffer().length),
+                    "protocol=" + protocol);
+        }
+    }
+
+    @Test
+    @DisplayName("AddEntity 91 应写无符号属性数量与 name/min/current/max")
+    void addEntityShouldEncodeAttributeListOn91() {
+        Attribute.init();
+        Attribute health = Attribute.getAttribute(Attribute.MAX_HEALTH).setValue(18f);
+        EntityMetadata metadata = new EntityMetadata().putLong(Entity.DATA_FLAGS, 1L << Entity.DATA_FLAG_SPRINTING);
+
+        AddEntityPacket packet = new AddEntityPacket();
+        packet.protocol = ProtocolInfo.v0_16_0;
+        packet.entityUniqueId = 55L;
+        packet.entityRuntimeId = 66L;
+        packet.type = 12;
+        packet.x = 1.5f;
+        packet.y = 64.0f;
+        packet.z = -2.25f;
         packet.speedX = 0.1f;
         packet.speedY = 0.2f;
         packet.speedZ = 0.3f;
-        packet.metadata = new EntityMetadata().putLong(Entity.DATA_FLAGS, 1L << Entity.DATA_FLAG_SPRINTING);
+        packet.pitch = 45f;
+        packet.yaw = 90f;
+        packet.attributes = new Attribute[]{health};
+        packet.metadata = metadata;
         packet.encode();
 
         BinaryStream expected = new BinaryStream();
-        expected.putVarLong(77L);
-        expected.putVarLong(88L);
-        expected.putSlot(Item.get(Item.STONE, 0, 1));
-        expected.putVector3f(1.25f, 64.5f, -3.75f);
-        expected.putVector3f(0.1f, 0.2f, 0.3f);
+        putModernAddEntityExpected(expected, ProtocolInfo.v0_16_0, health, metadata);
 
         assertArrayEquals(expected.getBuffer(), Arrays.copyOfRange(packet.getBuffer(), 1, packet.getBuffer().length));
+    }
+
+    @Test
+    @DisplayName("AddItemEntity 110/108 不应追加元数据，111 应追加")
+    void addItemEntityShouldNotAppendMetadataOn110() {
+        EntityMetadata metadata = new EntityMetadata().putLong(Entity.DATA_FLAGS, 1L << Entity.DATA_FLAG_SPRINTING);
+        for (int protocol : new int[]{ProtocolInfo.v1_0_8, ProtocolInfo.v1_1_0}) {
+            AddItemEntityPacket packet = new AddItemEntityPacket();
+            packet.protocol = protocol;
+            packet.entityUniqueId = 77L;
+            packet.entityRuntimeId = 88L;
+            packet.item = Item.get(Item.STONE, 0, 1);
+            packet.x = 1.25f;
+            packet.y = 64.5f;
+            packet.z = -3.75f;
+            packet.speedX = 0.1f;
+            packet.speedY = 0.2f;
+            packet.speedZ = 0.3f;
+            packet.metadata = metadata;
+            packet.encode();
+
+            BinaryStream expected = new BinaryStream();
+            expected.putVarLong(77L);
+            expected.putUnsignedVarLong(88L);
+            expected.putSlot(Item.get(Item.STONE, 0, 1), protocol);
+            expected.putVector3f(1.25f, 64.5f, -3.75f);
+            expected.putVector3f(0.1f, 0.2f, 0.3f);
+
+            assertArrayEquals(expected.getBuffer(), Arrays.copyOfRange(packet.getBuffer(), 1, packet.getBuffer().length),
+                    "protocol=" + protocol);
+        }
+
+        for (int protocol : new int[]{ProtocolInfo.v1_1_1, ProtocolInfo.v1_1_3}) {
+            AddItemEntityPacket packet = new AddItemEntityPacket();
+            packet.protocol = protocol;
+            packet.entityUniqueId = 77L;
+            packet.entityRuntimeId = 88L;
+            packet.item = Item.get(Item.STONE, 0, 1);
+            packet.x = 1.25f;
+            packet.y = 64.5f;
+            packet.z = -3.75f;
+            packet.speedX = 0.1f;
+            packet.speedY = 0.2f;
+            packet.speedZ = 0.3f;
+            packet.metadata = metadata;
+            packet.encode();
+
+            BinaryStream expected = new BinaryStream();
+            expected.putVarLong(77L);
+            expected.putUnsignedVarLong(88L);
+            expected.putSlot(Item.get(Item.STONE, 0, 1), protocol);
+            expected.putVector3f(1.25f, 64.5f, -3.75f);
+            expected.putVector3f(0.1f, 0.2f, 0.3f);
+            expected.put(Binary.writeMetadata(protocol, metadata));
+
+            assertArrayEquals(expected.getBuffer(), Arrays.copyOfRange(packet.getBuffer(), 1, packet.getBuffer().length),
+                    "protocol=" + protocol);
+        }
     }
 
     @Test
@@ -944,77 +1431,69 @@ class Legacy100PacketTest {
     }
 
     @Test
-    @DisplayName("InventoryAction 应从 1.0.0 开始附带附魔参数")
+    @DisplayName("InventoryAction 应在 0.16+ 附带附魔字段且按协议写槽位")
     void inventoryActionShouldIncludeEnchantFieldsFrom100() {
-        InventoryActionPacket packet016 = new InventoryActionPacket();
-        packet016.protocol = ProtocolInfo.v0_16_0;
-        packet016.actionId = 2;
-        packet016.item = Item.get(Item.BOOK, 0, 1);
-        packet016.enchantmentId = 5;
-        packet016.enchantmentLevel = 3;
-        packet016.encode();
+        for (int protocol : new int[]{ProtocolInfo.v0_16_0, ProtocolInfo.v1_0_0_0, ProtocolInfo.v1_0_0,
+                ProtocolInfo.v1_0_7, ProtocolInfo.v1_0_8, ProtocolInfo.v1_1_0, ProtocolInfo.v1_1_3}) {
+            InventoryActionPacket packet = new InventoryActionPacket();
+            packet.protocol = protocol;
+            packet.actionId = 2;
+            packet.item = Item.get(Item.BOOK, 0, 1);
+            packet.enchantmentId = 5;
+            packet.enchantmentLevel = 3;
+            packet.encode();
 
-        BinaryStream expected016 = new BinaryStream();
-        expected016.putUnsignedVarInt(2);
-        expected016.putSlot(Item.get(Item.BOOK, 0, 1));
+            BinaryStream expected = new BinaryStream();
+            expected.putUnsignedVarInt(2);
+            expected.putSlot(Item.get(Item.BOOK, 0, 1), protocol);
+            expected.putVarInt(5);
+            expected.putVarInt(3);
 
-        InventoryActionPacket packet100 = new InventoryActionPacket();
-        packet100.protocol = ProtocolInfo.v1_0_0_0;
-        packet100.actionId = 2;
-        packet100.item = Item.get(Item.BOOK, 0, 1);
-        packet100.enchantmentId = 5;
-        packet100.enchantmentLevel = 3;
-        packet100.encode();
-
-        BinaryStream expected100 = new BinaryStream();
-        expected100.putUnsignedVarInt(2);
-        expected100.putSlot(Item.get(Item.BOOK, 0, 1));
-        expected100.putVarInt(5);
-        expected100.putVarInt(3);
-
-        assertAll(
-                () -> assertArrayEquals(expected016.getBuffer(), Arrays.copyOfRange(packet016.getBuffer(), 1, packet016.getBuffer().length)),
-                () -> assertArrayEquals(expected100.getBuffer(), Arrays.copyOfRange(packet100.getBuffer(), 1, packet100.getBuffer().length))
-        );
+            assertArrayEquals(expected.getBuffer(), Arrays.copyOfRange(packet.getBuffer(), 1, packet.getBuffer().length),
+                    "protocol=" + protocol);
+        }
     }
 
     @Test
-    @DisplayName("AddPlayer 应在 1.1.0 使用独立 headYaw")
+    @DisplayName("AddPlayer 应在 1.1.0 使用 LE UUID、无符号 runtime 与 pitch/yaw/headYaw")
     void addPlayerShouldUseDistinctHeadYawOn110() {
-        UUID uuid = UUID.fromString("12345678-1234-5678-1234-567812345678");
+        UUID uuid = UUID.fromString("00112233-4455-6677-8899-aabbccddeeff");
 
-        AddPlayerPacket packet = new AddPlayerPacket();
-        packet.protocol = ProtocolInfo.v1_1_0;
-        packet.uuid = uuid;
-        packet.username = "Retro";
-        packet.entityUniqueId = 10L;
-        packet.entityRuntimeId = 11L;
-        packet.x = 1.25f;
-        packet.y = 64.5f;
-        packet.z = -3.75f;
-        packet.speedX = 0.1f;
-        packet.speedY = 0.2f;
-        packet.speedZ = 0.3f;
-        packet.pitch = 15f;
-        packet.headYaw = 25f;
-        packet.yaw = 35f;
-        packet.item = Item.get(Item.STONE_SWORD, 0, 1);
-        packet.encode();
+        for (int protocol : new int[]{ProtocolInfo.v0_16_0, ProtocolInfo.v1_0_0_0, ProtocolInfo.v1_1_0}) {
+            AddPlayerPacket packet = new AddPlayerPacket();
+            packet.protocol = protocol;
+            packet.uuid = uuid;
+            packet.username = "Retro";
+            packet.entityUniqueId = 10L;
+            packet.entityRuntimeId = 11L;
+            packet.x = 1.25f;
+            packet.y = 64.5f;
+            packet.z = -3.75f;
+            packet.speedX = 0.1f;
+            packet.speedY = 0.2f;
+            packet.speedZ = 0.3f;
+            packet.pitch = 15f;
+            packet.headYaw = 25f;
+            packet.yaw = 35f;
+            packet.item = Item.get(Item.STONE_SWORD, 0, 1);
+            packet.encode();
 
-        BinaryStream expected = new BinaryStream();
-        expected.putUUID(uuid);
-        expected.putString("Retro");
-        expected.putVarLong(10L);
-        expected.putVarLong(11L);
-        expected.putVector3f(1.25f, 64.5f, -3.75f);
-        expected.putVector3f(0.1f, 0.2f, 0.3f);
-        expected.putLFloat(15f);
-        expected.putLFloat(25f);
-        expected.putLFloat(35f);
-        expected.putSlot(Item.get(Item.STONE_SWORD, 0, 1));
-        expected.put(cn.nukkit.utils.Binary.writeMetadata(ProtocolInfo.v1_1_0, new EntityMetadata()));
+            BinaryStream expected = new BinaryStream();
+            expected.putUUID(uuid, protocol);
+            expected.putString("Retro");
+            expected.putVarLong(10L);
+            expected.putUnsignedVarLong(11L);
+            expected.putVector3f(1.25f, 64.5f, -3.75f);
+            expected.putVector3f(0.1f, 0.2f, 0.3f);
+            expected.putLFloat(15f);
+            expected.putLFloat(35f);
+            expected.putLFloat(25f);
+            expected.putSlot(Item.get(Item.STONE_SWORD, 0, 1), protocol);
+            expected.put(Binary.writeMetadata(protocol, new EntityMetadata()));
 
-        assertArrayEquals(expected.getBuffer(), Arrays.copyOfRange(packet.getBuffer(), 1, packet.getBuffer().length));
+            assertArrayEquals(expected.getBuffer(), Arrays.copyOfRange(packet.getBuffer(), 1, packet.getBuffer().length),
+                    "protocol=" + protocol);
+        }
     }
 
     @Test
@@ -1026,10 +1505,9 @@ class Legacy100PacketTest {
             packet.eid = 7L;
             packet.encode();
 
-            // 0.16+ 使用 ZigZag：action=1 编码为 0x02，eid=7 编码为 0x0e。
             byte[] expected = protocol < ProtocolInfo.v0_16_0
                     ? new byte[]{1, 0, 0, 0, 0, 0, 0, 0, 7}
-                    : new byte[]{2, 14};
+                    : new byte[]{2, 7};
             assertArrayEquals(expected, Arrays.copyOfRange(packet.getBuffer(), 1, packet.getBuffer().length),
                     "protocol=" + protocol);
         }
@@ -1038,10 +1516,9 @@ class Legacy100PacketTest {
     @Test
     void animateSwingShouldDecodeAcrossSupportedProtocols() {
         for (int protocol : ProtocolInfo.SUPPORTED_PROTOCOLS) {
-            // 使用固定报文，避免编解码同时出错时往返测试仍然通过。
             byte[] payload = protocol < ProtocolInfo.v0_16_0
                     ? new byte[]{1, 0, 0, 0, 0, 0, 0, 0, 7}
-                    : new byte[]{2, 14};
+                    : new byte[]{2, 7};
             AnimatePacket packet = new AnimatePacket();
             packet.protocol = protocol;
             packet.setBuffer(payload, 0);
@@ -1056,64 +1533,93 @@ class Legacy100PacketTest {
     }
 
     @Test
-    @DisplayName("Animate 应从 1.1.0 开始附带尾部 float")
-    void animateShouldIncludeFloatFrom110() {
-        AnimatePacket packet100 = new AnimatePacket();
-        packet100.protocol = ProtocolInfo.v1_0_0_0;
-        packet100.action = 0x80;
-        packet100.eid = 7L;
-        packet100.unknown = 1.25f;
-        packet100.encode();
+    @DisplayName("Animate 应对所有协议在 action 高位开启时附带 float")
+    void animateShouldIncludeFloatForHighBitActionAcrossProtocols() {
+        int[] protocols = {34, 84, 91, 92, 100, 107, 108, 110, 113};
+        for (int protocol : protocols) {
+            AnimatePacket packet = new AnimatePacket();
+            packet.protocol = protocol;
+            packet.action = 0x80;
+            packet.eid = 7L;
+            packet.unknown = 1.25f;
+            packet.encode();
 
-        BinaryStream expected100 = new BinaryStream();
-        expected100.putVarInt(0x80);
-        expected100.putVarLong(7L);
+            BinaryStream expected = new BinaryStream();
+            if (protocol < ProtocolInfo.v0_16_0) {
+                expected.putByte((byte) 0x80);
+                expected.putLong(7L);
+                expected.putFloat(1.25f);
+            } else {
+                expected.putVarInt(0x80);
+                expected.putUnsignedVarLong(7L);
+                expected.putLFloat(1.25f);
+            }
+            assertArrayEquals(expected.getBuffer(), Arrays.copyOfRange(packet.getBuffer(), 1, packet.getBuffer().length),
+                    "encode protocol=" + protocol);
 
-        AnimatePacket packet110 = new AnimatePacket();
-        packet110.protocol = ProtocolInfo.v1_1_0;
-        packet110.action = 0x80;
-        packet110.eid = 7L;
-        packet110.unknown = 1.25f;
-        packet110.encode();
+            AnimatePacket decoded = new AnimatePacket();
+            decoded.protocol = protocol;
+            decoded.setBuffer(expected.getBuffer(), 0);
+            decoded.decode();
 
-        BinaryStream expected110 = new BinaryStream();
-        expected110.putVarInt(0x80);
-        expected110.putVarLong(7L);
-        expected110.putLFloat(1.25f);
+            assertAll("decode protocol=" + protocol,
+                    () -> assertEquals(0x80, decoded.action),
+                    () -> assertEquals(7L, decoded.eid),
+                    () -> assertEquals(1.25f, decoded.unknown, 0.0001f),
+                    () -> assertEquals(expected.getBuffer().length, decoded.getOffset())
+            );
+        }
 
-        assertAll(
-                () -> assertArrayEquals(expected100.getBuffer(), Arrays.copyOfRange(packet100.getBuffer(), 1, packet100.getBuffer().length)),
-                () -> assertArrayEquals(expected110.getBuffer(), Arrays.copyOfRange(packet110.getBuffer(), 1, packet110.getBuffer().length))
-        );
+        for (int protocol : protocols) {
+            AnimatePacket packet = new AnimatePacket();
+            packet.protocol = protocol;
+            packet.action = 0x01;
+            packet.eid = 7L;
+            packet.unknown = 1.25f;
+            packet.encode();
+
+            BinaryStream expected = new BinaryStream();
+            if (protocol < ProtocolInfo.v0_16_0) {
+                expected.putByte((byte) 0x01);
+                expected.putLong(7L);
+            } else {
+                expected.putVarInt(0x01);
+                expected.putUnsignedVarLong(7L);
+            }
+            assertArrayEquals(expected.getBuffer(), Arrays.copyOfRange(packet.getBuffer(), 1, packet.getBuffer().length),
+                    "no float protocol=" + protocol);
+        }
     }
 
     @Test
-    @DisplayName("Disconnect 应在 1.1.0 的隐藏界面模式下省略消息")
+    @DisplayName("Disconnect 在 0.16+ 隐藏界面模式下仅写 bool")
     void disconnectShouldOmitMessageWhenHiddenOn110() {
-        DisconnectPacket packet100 = new DisconnectPacket();
-        packet100.protocol = ProtocolInfo.v1_0_0_0;
-        packet100.hideDisconnectionScreen = true;
-        packet100.message = "Hidden";
-        packet100.encode();
+        for (int protocol : new int[]{ProtocolInfo.v1_0_0_0, ProtocolInfo.v1_0_7, ProtocolInfo.v1_1_0}) {
+            DisconnectPacket packet = new DisconnectPacket();
+            packet.protocol = protocol;
+            packet.hideDisconnectionScreen = true;
+            packet.message = "Hidden";
+            packet.encode();
 
-        BinaryStream expected100 = new BinaryStream();
-        expected100.putBoolean(true);
-        expected100.putString("Hidden");
+            assertArrayEquals(new byte[]{1}, Arrays.copyOfRange(packet.getBuffer(), 1, packet.getBuffer().length),
+                    "protocol=" + protocol);
+        }
 
-        DisconnectPacket packet110 = new DisconnectPacket();
-        packet110.protocol = ProtocolInfo.v1_1_0;
-        packet110.hideDisconnectionScreen = true;
-        packet110.message = "Hidden";
-        packet110.encode();
+        DisconnectPacket visible = new DisconnectPacket();
+        visible.protocol = ProtocolInfo.v1_0_7;
+        visible.hideDisconnectionScreen = false;
+        visible.message = "Bye";
+        visible.encode();
 
-        assertAll(
-                () -> assertArrayEquals(expected100.getBuffer(), Arrays.copyOfRange(packet100.getBuffer(), 1, packet100.getBuffer().length)),
-                () -> assertArrayEquals(new byte[]{1}, Arrays.copyOfRange(packet110.getBuffer(), 1, packet110.getBuffer().length))
-        );
+        BinaryStream expected = new BinaryStream();
+        expected.putBoolean(false);
+        expected.putString("Bye");
+
+        assertArrayEquals(expected.getBuffer(), Arrays.copyOfRange(visible.getBuffer(), 1, visible.getBuffer().length));
     }
 
     @Test
-    @DisplayName("LevelSoundEvent 应从 1.1.0 开始使用新版声音编号")
+    @DisplayName("LevelSoundEvent 应按 1.0.0 与 1.1.0 映射声音编号")
     void levelSoundEventShouldUseModernIdsFrom110() {
         LevelSoundEventPacket packet100 = new LevelSoundEventPacket();
         packet100.protocol = ProtocolInfo.v1_0_0_0;
@@ -1128,7 +1634,7 @@ class Legacy100PacketTest {
         packet100.encode();
 
         BinaryStream expected100 = new BinaryStream();
-        expected100.putByte((byte) 95);
+        expected100.putByte((byte) 90);
         expected100.putVector3f(1.5f, 64f, -2.5f);
         expected100.putVarInt(7);
         expected100.putVarInt(2);
@@ -1159,6 +1665,44 @@ class Legacy100PacketTest {
                 () -> assertArrayEquals(expected100.getBuffer(), Arrays.copyOfRange(packet100.getBuffer(), 1, packet100.getBuffer().length)),
                 () -> assertArrayEquals(expected110.getBuffer(), Arrays.copyOfRange(packet110.getBuffer(), 1, packet110.getBuffer().length))
         );
+
+        int[] modern = {
+                LevelSoundEventPacket.SOUND_SHULKER_OPEN,
+                LevelSoundEventPacket.SOUND_SHULKER_CLOSE,
+                LevelSoundEventPacket.SOUND_DEFAULT,
+                LevelSoundEventPacket.SOUND_UNDEFINED
+        };
+        int[] wire = {87, 88, 89, 90};
+        for (int i = 0; i < modern.length; i++) {
+            LevelSoundEventPacket packet = new LevelSoundEventPacket();
+            packet.protocol = ProtocolInfo.v1_0_0_0;
+            packet.sound = modern[i];
+            packet.encode();
+            assertEquals(wire[i], packet.getBuffer()[1] & 0xff, "encode sound=" + modern[i]);
+        }
+
+        int[] wireIn = {57, 61, 87, 89, 90};
+        int[] modernOut = {
+                LevelSoundEventPacket.SOUND_EXTINGUISH_FIRE,
+                LevelSoundEventPacket.SOUND_POWER_ON,
+                LevelSoundEventPacket.SOUND_SHULKER_OPEN,
+                LevelSoundEventPacket.SOUND_DEFAULT,
+                LevelSoundEventPacket.SOUND_UNDEFINED
+        };
+        for (int i = 0; i < wireIn.length; i++) {
+            BinaryStream input = new BinaryStream();
+            input.putByte((byte) wireIn[i]);
+            input.putVector3f(0f, 0f, 0f);
+            input.putVarInt(0);
+            input.putVarInt(0);
+            input.putBoolean(false);
+            input.putBoolean(false);
+            LevelSoundEventPacket packet = new LevelSoundEventPacket();
+            packet.protocol = ProtocolInfo.v1_0_0_0;
+            packet.setBuffer(input.getBuffer(), 0);
+            packet.decode();
+            assertEquals(modernOut[i], packet.sound, "decode wire=" + wireIn[i]);
+        }
     }
 
     @Test
@@ -1189,65 +1733,78 @@ class Legacy100PacketTest {
     }
 
     @Test
-    @DisplayName("SetTime 应在 0.16.0、1.0.0 与 1.1.0 都附带 started 标志")
+    @DisplayName("SetTime 91-109 附带 started，110+ 仅 VarInt")
     void setTimeShouldIncludeStartedFlagOn0160AndAbove() {
-        SetTimePacket packet016 = new SetTimePacket();
-        packet016.protocol = ProtocolInfo.v0_16_0;
-        packet016.time = 6000;
-        packet016.started = false;
-        packet016.encode();
+        for (int protocol : new int[]{ProtocolInfo.v0_16_0, ProtocolInfo.v1_0_0_0, ProtocolInfo.v1_0_0,
+                ProtocolInfo.v1_0_7, ProtocolInfo.v1_0_8}) {
+            SetTimePacket packet = new SetTimePacket();
+            packet.protocol = protocol;
+            packet.time = 6000;
+            packet.started = false;
+            packet.encode();
 
-        BinaryStream expected = new BinaryStream();
-        expected.putVarInt(6000);
-        expected.putBoolean(false);
+            BinaryStream expected = new BinaryStream();
+            expected.putVarInt(6000);
+            expected.putBoolean(false);
 
-        SetTimePacket packet100 = new SetTimePacket();
-        packet100.protocol = ProtocolInfo.v1_0_0_0;
-        packet100.time = 6000;
-        packet100.started = false;
-        packet100.encode();
+            assertArrayEquals(expected.getBuffer(), Arrays.copyOfRange(packet.getBuffer(), 1, packet.getBuffer().length),
+                    "protocol=" + protocol);
 
-        SetTimePacket packet110 = new SetTimePacket();
-        packet110.protocol = ProtocolInfo.v1_1_0;
-        packet110.time = 6000;
-        packet110.started = false;
-        packet110.encode();
+            SetTimePacket decoded = new SetTimePacket();
+            decoded.protocol = protocol;
+            decoded.setBuffer(expected.getBuffer(), 0);
+            decoded.decode();
+            assertAll("decode protocol=" + protocol,
+                    () -> assertEquals(6000, decoded.time),
+                    () -> assertFalse(decoded.started),
+                    () -> assertEquals(expected.getBuffer().length, decoded.getOffset())
+            );
+        }
 
-        assertAll(
-                () -> assertArrayEquals(expected.getBuffer(), Arrays.copyOfRange(packet016.getBuffer(), 1, packet016.getBuffer().length)),
-                () -> assertArrayEquals(expected.getBuffer(), Arrays.copyOfRange(packet100.getBuffer(), 1, packet100.getBuffer().length)),
-                () -> assertArrayEquals(expected.getBuffer(), Arrays.copyOfRange(packet110.getBuffer(), 1, packet110.getBuffer().length))
-        );
+        for (int protocol : new int[]{ProtocolInfo.v1_1_0, ProtocolInfo.v1_1_1, ProtocolInfo.v1_1_2, ProtocolInfo.v1_1_3}) {
+            SetTimePacket packet = new SetTimePacket();
+            packet.protocol = protocol;
+            packet.time = 6000;
+            packet.started = false;
+            packet.encode();
+
+            BinaryStream expected = new BinaryStream();
+            expected.putVarInt(6000);
+
+            assertArrayEquals(expected.getBuffer(), Arrays.copyOfRange(packet.getBuffer(), 1, packet.getBuffer().length),
+                    "protocol=" + protocol);
+
+            SetTimePacket decoded = new SetTimePacket();
+            decoded.protocol = protocol;
+            decoded.setBuffer(expected.getBuffer(), 0);
+            decoded.decode();
+            assertAll("decode protocol=" + protocol,
+                    () -> assertEquals(6000, decoded.time),
+                    () -> assertEquals(expected.getBuffer().length, decoded.getOffset())
+            );
+        }
     }
 
     @Test
-    @DisplayName("Explode 应在 1.0.0 与 1.1.0 继续使用 LFloat 半径")
+    @DisplayName("Explode 应在 0.16+ 使用定点 ZigZag radius 与无符号计数")
     void explodeShouldKeepFloatRadiusOn100And110() {
-        ExplodePacket packet100 = new ExplodePacket();
-        packet100.protocol = ProtocolInfo.v1_0_0_0;
-        packet100.x = 1.5f;
-        packet100.y = 64f;
-        packet100.z = -2.5f;
-        packet100.radius = 4.5f;
-        packet100.encode();
+        for (int protocol : new int[]{ProtocolInfo.v1_0_0_0, ProtocolInfo.v1_1_0}) {
+            ExplodePacket packet = new ExplodePacket();
+            packet.protocol = protocol;
+            packet.x = 1.5f;
+            packet.y = 64f;
+            packet.z = -2.5f;
+            packet.radius = 4.5f;
+            packet.encode();
 
-        BinaryStream expected = new BinaryStream();
-        expected.putVector3f(1.5f, 64f, -2.5f);
-        expected.putLFloat(4.5f);
-        expected.putUnsignedVarInt(0);
+            BinaryStream expected = new BinaryStream();
+            expected.putVector3f(1.5f, 64f, -2.5f);
+            expected.putVarLong((long) (4.5f * 32.0f));
+            expected.putUnsignedVarInt(0);
 
-        ExplodePacket packet110 = new ExplodePacket();
-        packet110.protocol = ProtocolInfo.v1_1_0;
-        packet110.x = 1.5f;
-        packet110.y = 64f;
-        packet110.z = -2.5f;
-        packet110.radius = 4.5f;
-        packet110.encode();
-
-        assertAll(
-                () -> assertArrayEquals(expected.getBuffer(), Arrays.copyOfRange(packet100.getBuffer(), 1, packet100.getBuffer().length)),
-                () -> assertArrayEquals(expected.getBuffer(), Arrays.copyOfRange(packet110.getBuffer(), 1, packet110.getBuffer().length))
-        );
+            assertArrayEquals(expected.getBuffer(), Arrays.copyOfRange(packet.getBuffer(), 1, packet.getBuffer().length),
+                    "protocol=" + protocol);
+        }
     }
 
     private static final class SharedPoolProbePacket extends DataPacket {

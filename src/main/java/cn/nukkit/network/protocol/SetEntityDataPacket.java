@@ -29,7 +29,7 @@ public class SetEntityDataPacket extends DataPacket {
         if ((ProtocolInfo.isBefore0160(this.protocol))) {
             this.putLong(this.eid);
         } else {
-            this.putVarLong(this.eid);
+            this.putUnsignedVarLong(this.eid);
         }
         this.put(Binary.writeMetadata(this.protocol, this.metadata));
     }

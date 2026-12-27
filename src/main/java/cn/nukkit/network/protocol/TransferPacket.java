@@ -11,29 +11,14 @@ public class TransferPacket extends DataPacket {
     @Override
     public void decode() {
         this.address = this.getString();
-        this.port = (short) this.getLShort();
+        this.port = this.getLShort();
     }
 
     @Override
     public void encode() {
         this.reset();
-        if(ProtocolInfo.isBefore0130(this.protocol)){
-            this.putByte(this.version);
-            if(this.version == 4){
-                String[] parts = address.split("\\.");
-                for (String seg : parts) {
-                    int val = Integer.parseInt(seg);
-                    int rev = (~val) & 0xff;
-                    this.putByte((byte) rev);
-                }
-                this.putShort(port);
-            }else if(this.version == 6){
-                //IPv6
-            }
-        }else{
-            this.putString(address);
-            this.putLShort(port);
-        }
+        this.putString(this.address);
+        this.putLShort(this.port);
     }
 
     @Override

@@ -48,13 +48,21 @@ public class AddEntityPacket extends DataPacket {
             this.putFloat(this.speedX);
             this.putFloat(this.speedY);
             this.putFloat(this.speedZ);
-            if (this.protocol < ProtocolInfo.v0_15_4) {
+            if (this.protocol < ProtocolInfo.v0_13_0) {
                 this.putFloat(this.yaw);
                 this.putFloat(this.pitch);
             } else {
-                this.putFloat(this.yaw * 0.71111f);
-                this.putFloat(this.pitch * 0.71111f);
-                this.putInt(0);
+                this.putFloat(this.pitch);
+                this.putFloat(this.yaw);
+            }
+            if (this.protocol >= ProtocolInfo.v0_15_0) {
+                this.putInt(this.attributes.length);
+                for (Attribute attribute : this.attributes) {
+                    this.putString(attribute.getName());
+                    this.putFloat(attribute.getMinValue());
+                    this.putFloat(attribute.getValue());
+                    this.putFloat(attribute.getMaxValue());
+                }
             }
             this.put(Binary.writeMetadata(this.protocol, this.metadata));
             this.putShort(this.links.length);
@@ -65,25 +73,13 @@ public class AddEntityPacket extends DataPacket {
             }
         } else {
             this.putVarLong(this.entityUniqueId);
-            this.putVarLong(this.entityRuntimeId);
+            this.putUnsignedVarLong(this.entityRuntimeId);
             this.putUnsignedVarInt(this.type);
             this.putVector3f(this.x, this.y, this.z);
             this.putVector3f(this.speedX, this.speedY, this.speedZ);
-            if (this.protocol >= ProtocolInfo.v1_0_0_0) {
-                // 1.0.x-1.1.x still use scaled angles and the older attribute list layout.
-                this.putLFloat(this.pitch * (256f / 360f));
-                this.putLFloat(this.yaw * (256f / 360f));
-                this.putLegacyAttributeList();
-            } else if (ProtocolInfo.isLegacyProtocol(this.protocol)) {
-                // 0.16.x keeps the older scaled-angle path without the later attribute payload.
-                this.putLFloat(this.pitch * (256f / 360f));
-                this.putLFloat(this.yaw * (256f / 360f));
-                this.putUnsignedVarInt(0);
-            } else {
-                this.putLFloat(this.pitch);
-                this.putLFloat(this.yaw);
-                this.putAttributeList(this.attributes);
-            }
+            this.putLFloat(this.pitch);
+            this.putLFloat(this.yaw);
+            this.putLegacyAttributeList();
             this.put(Binary.writeMetadata(this.protocol, this.metadata));
             this.putUnsignedVarInt(this.links.length);
             for (Object[] link : this.links) {

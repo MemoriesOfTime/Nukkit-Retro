@@ -16,7 +16,7 @@ public class SetHealthPacket extends DataPacket {
         if (ProtocolInfo.isBefore0160(this.protocol)) {
             this.health = this.getInt();
         } else {
-            this.health = (int) this.getUnsignedVarInt();
+            this.health = this.getVarInt();
         }
     }
 
@@ -26,7 +26,7 @@ public class SetHealthPacket extends DataPacket {
         if (ProtocolInfo.isBefore0160(this.protocol)) {
             this.putInt(this.health);
         } else {
-            this.putUnsignedVarInt(this.health);
+            this.putVarInt(this.health);
         }
     }
 }

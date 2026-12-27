@@ -29,20 +29,39 @@ public class TextPacket extends DataPacket {
     @Override
     public void decode() {
         this.type = (byte) getByte();
+        int maxType;
+        if (ProtocolInfo.isBefore0160(this.protocol)) {
+            maxType = 5;
+        } else if (this.protocol < ProtocolInfo.v1_0_0_0) {
+            maxType = 6;
+        } else {
+            maxType = 7;
+        }
+        if ((this.type & 0xff) > maxType) {
+            return;
+        }
         switch (type) {
             case TYPE_POPUP:
+            case TYPE_TRANSLATION:
+                this.message = this.getString();
+                int count = (ProtocolInfo.isBefore0160(this.protocol)) ? this.getByte() : (int) this.getUnsignedVarInt();
+                this.parameters = new String[count];
+                for (int i = 0; i < count; i++) {
+                    this.parameters[i] = this.getString();
+                }
+                break;
             case TYPE_CHAT:
                 this.source = this.getString();
                 this.message = this.getString();
                 break;
             case TYPE_WHISPER:
-                if (this.protocol >= ProtocolInfo.v1_0_0_0) {
+                if (this.protocol >= ProtocolInfo.v0_16_0) {
                     this.source = this.getString();
                 }
                 this.message = this.getString();
                 break;
             case TYPE_ANNOUNCEMENT:
-                if (this.protocol >= ProtocolInfo.v1_1_3) {
+                if (this.protocol >= ProtocolInfo.v1_0_0_0) {
                     this.source = this.getString();
                 }
                 this.message = this.getString();
@@ -52,14 +71,6 @@ public class TextPacket extends DataPacket {
             case TYPE_SYSTEM:
                 this.message = this.getString();
                 break;
-
-            case TYPE_TRANSLATION:
-                this.message = this.getString();
-                int count = (ProtocolInfo.isBefore0160(this.protocol)) ? this.getByte() : (int) this.getUnsignedVarInt();
-                this.parameters = new String[count];
-                for (int i = 0; i < count; i++) {
-                    this.parameters[i] = this.getString();
-                }
         }
     }
 
@@ -67,7 +78,7 @@ public class TextPacket extends DataPacket {
     public void encode() {
         this.reset();
         byte type = this.type;
-        if (this.protocol < ProtocolInfo.v1_1_3 && type == TYPE_ANNOUNCEMENT) {
+        if (this.protocol < ProtocolInfo.v1_0_0_0 && type == TYPE_ANNOUNCEMENT) {
             type = TYPE_SYSTEM;
         }
         if (ProtocolInfo.isBefore0160(this.protocol) && (type == TYPE_WHISPER || type == TYPE_ANNOUNCEMENT)) {
@@ -81,13 +92,13 @@ public class TextPacket extends DataPacket {
                 this.putString(this.message);
                 break;
             case TYPE_WHISPER:
-                if (this.protocol >= ProtocolInfo.v1_0_0_0) {
+                if (this.protocol >= ProtocolInfo.v0_16_0) {
                     this.putString(this.source);
                 }
                 this.putString(this.message);
                 break;
             case TYPE_ANNOUNCEMENT:
-                if (this.protocol >= ProtocolInfo.v1_1_3) {
+                if (this.protocol >= ProtocolInfo.v1_0_0_0) {
                     this.putString(this.source);
                 }
                 this.putString(this.message);

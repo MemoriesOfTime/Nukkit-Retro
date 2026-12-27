@@ -14,23 +14,36 @@ public class SetEntityLinkPacket extends DataPacket {
     public long rider;
     public long riding;
     public byte type;
+    public boolean initiated;
 
     @Override
     public void decode() {
-
+        if (this.protocol < ProtocolInfo.v0_16_0) {
+            this.rider = this.getLong();
+            this.riding = this.getLong();
+            this.type = (byte) this.getByte();
+            this.initiated = false;
+        } else {
+            this.rider = this.getVarLong();
+            this.riding = this.getVarLong();
+            this.type = (byte) this.getByte();
+            this.initiated = this.getByte() != 0;
+        }
     }
 
     @Override
     public void encode() {
         this.reset();
-        if ((ProtocolInfo.isBefore0160(this.protocol))) {
+        if (this.protocol < ProtocolInfo.v0_16_0) {
             this.putLong(this.rider);
             this.putLong(this.riding);
+            this.putByte(this.type);
         } else {
             this.putVarLong(this.rider);
             this.putVarLong(this.riding);
+            this.putByte(this.type);
+            this.putBoolean(this.initiated);
         }
-        this.putByte(this.type);
     }
 
     @Override

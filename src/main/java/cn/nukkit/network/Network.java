@@ -997,6 +997,8 @@ public class Network {
         this.registerPacketAcrossPools(pool60, pool81, pool84, pool91, pool92, pool100, pool102, pool105, pool113, ProtocolInfo.PLAYER_INPUT_PACKET, PlayerInputPacket.class);
         this.registerPacketAcrossPools(pool60, pool81, pool84, pool91, pool92, pool100, pool102, pool105, pool113, ProtocolInfo.PLAYER_LIST_PACKET, PlayerListPacket.class);
         this.registerPacketAcrossPools(pool60, pool81, pool84, pool91, pool92, pool100, pool102, pool105, pool113, ProtocolInfo.PLAY_SOUND_PACKET, PlaySoundPacket.class);
+        this.registerPacketAcrossPools(pool60, pool81, pool84, pool91, pool92, pool100, pool102, pool105, pool113, ProtocolInfo.STOP_SOUND_PACKET, StopSoundPacket.class);
+        this.registerPacketAcrossPools(pool60, pool81, pool84, pool91, pool92, pool100, pool102, pool105, pool113, ProtocolInfo.TRANSFER_PACKET, TransferPacket.class);
         this.registerPacketAcrossPools(pool60, pool81, pool84, pool91, pool92, pool100, pool102, pool105, pool113, ProtocolInfo.PLAY_STATUS_PACKET, PlayStatusPacket.class);
         this.registerPacketAcrossPools(pool60, pool81, pool84, pool91, pool92, pool100, pool102, pool105, pool113, ProtocolInfo.REMOVE_BLOCK_PACKET, RemoveBlockPacket.class);
         this.registerPacketAcrossPools(pool60, pool81, pool84, pool91, pool92, pool100, pool102, pool105, pool113, ProtocolInfo.REMOVE_ENTITY_PACKET, RemoveEntityPacket.class);
@@ -1047,10 +1049,7 @@ public class Network {
                 .protocolVersion(ProtocolInfo.v0_12_1)
                 .minecraftVersion(ProtocolInfo.getMinecraftVersion(ProtocolInfo.v0_12_1))
                 .deregisterPacket(0xbe)
-                .deregisterPacket(0xc1)
-                .deregisterPacket(0xc2)
                 .deregisterPacket(0xc5)
-                .registerPacket(0x1b, TransferPacket.class)
                 .build();
         this.packetPool81 = pool81.build();
         this.packetPool84 = pool84.build();
@@ -1105,7 +1104,7 @@ public class Network {
             return currentId;
         }
         if (currentId == (ProtocolInfo.BATCH_PACKET & 0xff)) {
-            return 0x06;
+            return protocol < ProtocolInfo.v1_1_0 ? 0x06 : currentId;
         }
 
         switch (protocol) {
@@ -1130,13 +1129,13 @@ public class Network {
                 if (currentId >= 0x06 && currentId <= 0x21) {
                     return currentId + 1;
                 }
-                if (currentId == 0x22 || currentId == 0x40 || currentId == 0x4d || currentId == 0x50 || currentId == 0x52) {
+                if (currentId == 0x22 || currentId == 0x40 || currentId == 0x50 || currentId == 0x52) {
                     return -1;
                 }
                 if (currentId >= 0x23 && currentId <= 0x3f) {
                     return currentId;
                 }
-                if (currentId >= 0x41 && currentId <= 0x4c) {
+                if (currentId >= 0x41 && currentId <= 0x4d) {
                     return currentId - 1;
                 }
                 if (currentId >= 0x4e && currentId <= 0x4f) {
@@ -1153,14 +1152,14 @@ public class Network {
                 if (currentId >= 0x06 && currentId <= 0x21) {
                     return currentId + 1;
                 }
-                if (currentId == 0x22 || currentId == 0x40 || currentId == 0x4d || currentId == 0x50
+                if (currentId == 0x22 || currentId == 0x40 || currentId == 0x50
                         || currentId == 0x51 || currentId == 0x52 || currentId == 0x56) {
                     return -1;
                 }
                 if (currentId >= 0x23 && currentId <= 0x3f) {
                     return currentId;
                 }
-                if (currentId >= 0x41 && currentId <= 0x4c) {
+                if (currentId >= 0x41 && currentId <= 0x4d) {
                     return currentId - 1;
                 }
                 if (currentId >= 0x4e && currentId <= 0x4f) {

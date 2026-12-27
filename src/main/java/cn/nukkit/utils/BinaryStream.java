@@ -5,6 +5,7 @@ import cn.nukkit.entity.data.Skin;
 import cn.nukkit.item.Item;
 import cn.nukkit.math.BlockVector3;
 import cn.nukkit.math.Vector3f;
+import cn.nukkit.network.protocol.ProtocolInfo;
 
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
@@ -250,8 +251,16 @@ public class BinaryStream {
         this.put(Binary.writeUUID(uuid));
     }
 
+    public void putUUID(UUID uuid, int protocol) {
+        this.put(Binary.writeUUID(uuid, protocol));
+    }
+
     public UUID getUUID() {
         return Binary.readUUID(this.get(16));
+    }
+
+    public UUID getUUID(int protocol) {
+        return Binary.readUUID(this.get(16), protocol);
     }
 
     public void putSkin(Skin skin) {
@@ -266,6 +275,10 @@ public class BinaryStream {
     }
 
     public Item getSlot() {
+        return this.getSlot(ProtocolInfo.CURRENT_PROTOCOL);
+    }
+
+    public Item getSlot(int protocol) {
         int id = this.getVarInt();
 
         if (id <= 0) {
@@ -284,19 +297,19 @@ public class BinaryStream {
             nbt = this.get(nbtLen);
         }
 
-        //TODO
-        int canPlaceOn = this.getVarInt();
-        if(canPlaceOn > 0){
-            for(int i = 0; i < canPlaceOn; ++i){
-                this.getString();
+        if (protocol >= ProtocolInfo.v1_1_0) {
+            int canPlaceOn = this.getVarInt();
+            if (canPlaceOn > 0) {
+                for (int i = 0; i < canPlaceOn; ++i) {
+                    this.getString();
+                }
             }
-        }
 
-        //TODO
-        int canDestroy = this.getVarInt();
-        if(canDestroy > 0){
-            for(int i = 0; i < canDestroy; ++i){
-                this.getString();
+            int canDestroy = this.getVarInt();
+            if (canDestroy > 0) {
+                for (int i = 0; i < canDestroy; ++i) {
+                    this.getString();
+                }
             }
         }
 
@@ -306,6 +319,10 @@ public class BinaryStream {
     }
 
     public void putSlot(Item item) {
+        this.putSlot(item, ProtocolInfo.CURRENT_PROTOCOL);
+    }
+
+    public void putSlot(Item item, int protocol) {
         if (item == null || item.getId() == 0) {
             this.putVarInt(0);
             return;
@@ -317,8 +334,10 @@ public class BinaryStream {
         byte[] nbt = item.getCompoundTag();
         this.putLShort(nbt.length);
         this.put(nbt);
-        this.putVarInt(0); //TODO CanPlaceOn entry count
-        this.putVarInt(0); //TODO CanDestroy entry count
+        if (protocol >= ProtocolInfo.v1_1_0) {
+            this.putVarInt(0); // CanPlaceOn entry count
+            this.putVarInt(0); // CanDestroy entry count
+        }
     }
 
     public byte[] getByteArray() {
@@ -399,10 +418,50 @@ public class BinaryStream {
         return rule;
     }
 
+    public RuleData getRuleData(int protocol) {
+        RuleData rule = new RuleData();
+        rule.name = this.getString();
+        if (protocol >= ProtocolInfo.v0_16_0) {
+            int type = protocol >= ProtocolInfo.v1_1_0 ? (int) this.getUnsignedVarInt() : this.getByte();
+            rule.type = type;
+            if (type == 1) {
+                rule.boolValue = this.getBoolean();
+            } else if (type == 2) {
+                rule.intValue = this.getVarInt();
+            } else if (type == 3) {
+                rule.floatValue = this.getLFloat();
+            }
+        } else {
+            rule.unknown1 = this.getBoolean();
+            rule.unknown2 = this.getBoolean();
+        }
+        return rule;
+    }
+
     public void putRuleData(RuleData rule) {
         this.putString(rule.name);
         this.putBoolean(rule.unknown1);
         this.putBoolean(rule.unknown2);
+    }
+
+    public void putRuleData(int protocol, RuleData rule) {
+        if (protocol < ProtocolInfo.v0_16_0) {
+            this.putRuleData(rule);
+            return;
+        }
+        this.putString(rule.name);
+        if (protocol >= ProtocolInfo.v1_1_0) {
+            this.putUnsignedVarInt(rule.type);
+        } else {
+            this.putByte((byte) rule.type);
+        }
+        if (rule.type == 1) {
+            this.putBoolean(rule.boolValue);
+        } else if (rule.type == 2) {
+            this.putVarInt(rule.intValue);
+        } else if (rule.type == 3) {
+            this.putLFloat(rule.floatValue);
+        }
     }
 
     public boolean feof() {

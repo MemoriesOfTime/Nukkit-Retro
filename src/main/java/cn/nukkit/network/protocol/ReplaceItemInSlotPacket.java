@@ -10,16 +10,21 @@ public class ReplaceItemInSlotPacket extends DataPacket {
     public static final byte NETWORK_ID = ProtocolInfo.REPLACE_ITEM_IN_SLOT_PACKET;
 
     public Item item;
+    public int slot;
 
     @Override
     public void decode() {
-
+        this.item = this.getSlot(this.protocol);
+        this.slot = this.protocol >= ProtocolInfo.v1_0_0_0 ? this.getLInt() : 0;
     }
 
     @Override
     public void encode() {
         this.reset();
-        this.putSlot(this.item);
+        this.putSlot(this.item, this.protocol);
+        if (this.protocol >= ProtocolInfo.v1_0_0_0) {
+            this.putLInt(this.slot);
+        }
     }
 
     @Override

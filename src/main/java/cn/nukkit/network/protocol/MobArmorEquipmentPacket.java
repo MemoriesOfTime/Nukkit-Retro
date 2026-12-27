@@ -19,7 +19,7 @@ public class MobArmorEquipmentPacket extends DataPacket {
 
     @Override
     public void decode() {
-        this.eid = (ProtocolInfo.isBefore0160(this.protocol)) ? this.getLong() : this.getVarLong();
+        this.eid = (ProtocolInfo.isBefore0160(this.protocol)) ? this.getLong() : this.getUnsignedVarLong();
         this.slots = new Item[4];
         this.slots[0] = this.getSlot();
         this.slots[1] = this.getSlot();
@@ -33,7 +33,7 @@ public class MobArmorEquipmentPacket extends DataPacket {
         if ((ProtocolInfo.isBefore0160(this.protocol))) {
             this.putLong(this.eid);
         } else {
-            this.putVarLong(this.eid);
+            this.putUnsignedVarLong(this.eid);
         }
         this.putSlot(this.slots[0]);
         this.putSlot(this.slots[1]);

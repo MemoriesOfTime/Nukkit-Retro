@@ -2,7 +2,6 @@ package cn.nukkit.network.protocol;
 
 import cn.nukkit.entity.data.Skin;
 
-import java.util.Base64;
 import java.util.UUID;
 
 /**
@@ -50,7 +49,7 @@ public class PlayerListPacket extends DataPacket {
                         System.arraycopy(skinData, 0, singleLayerSkin, 0, Skin.SINGLE_SKIN_SIZE);
                         skinData = singleLayerSkin;
                     }
-                    this.putString(Base64.getEncoder().encodeToString(skinData));
+                    this.putByteArray(skinData);
                 } else if (ProtocolInfo.isBefore0131(this.protocol)) {
                     byte[] skinData = entry.skin != null ? entry.skin.getData() : new byte[Skin.SINGLE_SKIN_SIZE];
                     if (skinData.length == Skin.DOUBLE_SKIN_SIZE) {
@@ -59,7 +58,6 @@ public class PlayerListPacket extends DataPacket {
                         skinData = singleLayerSkin;
                     }
                     this.putBoolean(entry.skin != null && Skin.MODEL_ALEX.equals(entry.skin.getModel()));
-                    this.putByte((byte) 0);
                     this.putByteArray(skinData);
                 } else {
                     this.putSkin(entry.skin);

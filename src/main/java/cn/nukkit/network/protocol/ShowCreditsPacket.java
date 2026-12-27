@@ -17,12 +17,14 @@ public class ShowCreditsPacket extends DataPacket {
 
     @Override
     public void decode() {
-
+        this.eid = this.getUnsignedVarLong();
+        this.status = this.getVarInt();
     }
 
     @Override
     public void encode() {
-        this.putVarLong(this.eid);
+        this.reset();
+        this.putUnsignedVarLong(this.eid);
         this.putVarInt(this.status);
     }
 }

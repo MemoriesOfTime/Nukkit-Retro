@@ -196,7 +196,6 @@ class Legacy013PacketTest {
         putLegacyString(input, "127.0.0.1:19132");
         putLegacyString(input, "legacy-secret");
         input.putBoolean(true);
-        input.putByte((byte) 127);
         input.putShort(skinData.length);
         input.put(skinData);
 
@@ -273,7 +272,6 @@ class Legacy013PacketTest {
         expected.putLong(321L);
         putLegacyString(expected, "Legacy0130");
         expected.putBoolean(true);
-        expected.putByte((byte) 0);
         expected.putShort(skinData.length);
         expected.put(skinData);
 
@@ -393,7 +391,7 @@ class Legacy013PacketTest {
 
         BinaryStream expected = new BinaryStream();
         expected.putInt(packet.x);
-        expected.putByte((byte) packet.y);
+        expected.putInt(packet.y);
         expected.putInt(packet.z);
         expected.put(namedTag);
 

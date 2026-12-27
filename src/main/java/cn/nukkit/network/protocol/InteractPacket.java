@@ -20,14 +20,22 @@ public class InteractPacket extends DataPacket {
     @Override
     public void decode() {
         this.action = (byte) this.getByte();
-        this.target = this.getVarLong();
+        if (this.protocol < ProtocolInfo.v0_16_0) {
+            this.target = this.getLong();
+        } else {
+            this.target = this.getUnsignedVarLong();
+        }
     }
 
     @Override
     public void encode() {
         this.reset();
         this.putByte(this.action);
-        this.putVarLong(this.target);
+        if (this.protocol < ProtocolInfo.v0_16_0) {
+            this.putLong(this.target);
+        } else {
+            this.putUnsignedVarLong(this.target);
+        }
     }
 
     @Override

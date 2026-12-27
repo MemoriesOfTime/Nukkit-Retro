@@ -17,6 +17,7 @@ public class MoveEntityPacket extends DataPacket {
     public double headYaw;
     public double pitch;
     public int flags;
+    public boolean secondFlags;
 
     @Override
     public byte pid() {
@@ -28,31 +29,46 @@ public class MoveEntityPacket extends DataPacket {
         if ((ProtocolInfo.isBefore0160(this.protocol))) {
             if (this.protocol <= ProtocolInfo.v0_14_3) {
                 int entityCount = this.getInt();
+                if (entityCount <= 0) {
+                    return;
+                }
+                int records = Math.min(entityCount, (this.getCount() - this.getOffset()) / (8 + 3 * 4 + 3 * 4));
+                for (int i = 0; i < records; i++) {
+                    if (i == 0) {
+                        this.eid = this.getLong();
+                        this.x = this.getFloat();
+                        this.y = this.getFloat();
+                        this.z = this.getFloat();
+                        this.yaw = this.getFloat();
+                        this.headYaw = this.getFloat();
+                        this.pitch = this.getFloat();
+                    } else {
+                        this.get(8 + 3 * 4 + 3 * 4);
+                    }
+                }
+                return;
             }
             this.eid = this.getLong();
             this.x = this.getFloat();
             this.y = this.getFloat();
             this.z = this.getFloat();
-            if (this.protocol <= ProtocolInfo.v0_14_3) {
-                this.yaw = this.getFloat();
-                this.headYaw = this.getFloat();
-                this.pitch = this.getFloat();
-            } else {
-                this.pitch = this.getByte() * (360d / 256d);
-                this.yaw = this.getByte() * (360d / 256d);
-                this.headYaw = this.getByte() * (360d / 256d);
-            }
+            this.pitch = this.getByte() * (360d / 256d);
+            this.headYaw = this.getByte() * (360d / 256d);
+            this.yaw = this.getByte() * (360d / 256d);
         } else {
-            this.eid = this.getVarLong();
+            this.eid = this.getUnsignedVarLong();
             Vector3f v = this.getVector3f();
             this.x = v.x;
             this.y = v.y;
             this.z = v.z;
             this.pitch = this.getByte() * (360d / 256d);
-            this.yaw = this.getByte() * (360d / 256d);
             this.headYaw = this.getByte() * (360d / 256d);
+            this.yaw = this.getByte() * (360d / 256d);
             if (this.protocol >= ProtocolInfo.v1_1_0) {
                 this.flags = this.getByte();
+                if (this.protocol >= ProtocolInfo.v1_1_1) {
+                    this.secondFlags = this.getByte() != 0;
+                }
             }
         }
     }
@@ -74,17 +90,20 @@ public class MoveEntityPacket extends DataPacket {
                 this.putFloat((float) this.pitch);
             } else {
                 this.putByte((byte) (this.pitch / (360d / 256d)));
-                this.putByte((byte) (this.yaw / (360d / 256d)));
                 this.putByte((byte) (this.headYaw / (360d / 256d)));
+                this.putByte((byte) (this.yaw / (360d / 256d)));
             }
         } else {
-            this.putVarLong(this.eid);
+            this.putUnsignedVarLong(this.eid);
             this.putVector3f((float) this.x, (float) this.y, (float) this.z);
             this.putByte((byte) (this.pitch / (360d / 256d)));
-            this.putByte((byte) (this.yaw / (360d / 256d)));
             this.putByte((byte) (this.headYaw / (360d / 256d)));
+            this.putByte((byte) (this.yaw / (360d / 256d)));
             if (this.protocol >= ProtocolInfo.v1_1_0) {
                 this.putByte((byte) this.flags);
+                if (this.protocol >= ProtocolInfo.v1_1_1) {
+                    this.putBoolean(this.secondFlags);
+                }
             }
         }
     }

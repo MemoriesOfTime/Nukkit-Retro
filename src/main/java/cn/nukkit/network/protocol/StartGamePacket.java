@@ -87,45 +87,39 @@ public class StartGamePacket extends DataPacket {
             this.putBoolean(this.b1);
             this.putBoolean(this.b2);
             this.putBoolean(this.b3);
+            if (this.protocol < ProtocolInfo.v0_14_2) {
+                return;
+            }
+            if (this.protocol >= ProtocolInfo.v0_15_0) {
+                this.putFloat(this.rainLevel);
+                this.putFloat(this.lightningLevel);
+            }
             this.putString(this.unknownstr);
             return;
         }
 
-        if (this.protocol >= ProtocolInfo.v1_1_0) {
+        if (this.protocol >= ProtocolInfo.v1_1_1) {
             this.putVarLong(this.entityUniqueId);
-            this.putVarLong(this.entityRuntimeId);
+            this.putUnsignedVarLong(this.entityRuntimeId);
             this.putVarInt(this.playerGamemode);
-            this.putVector3f(this.x, this.y, this.z);
-            this.putLFloat(this.pitch);
-            this.putLFloat(this.yaw);
-            this.putVarInt(this.seed);
-            this.putVarInt(this.dimension);
-            this.putVarInt(this.generator);
-            this.putVarInt(this.gamemode);
-            this.putVarInt(this.difficulty);
-            this.putBlockCoords(this.spawnX, this.spawnY, this.spawnZ);
-            this.putBoolean(this.hasAchievementsDisabled);
-            this.putVarInt(this.dayCycleStopTime);
-            this.putBoolean(this.eduMode);
-            this.putLFloat(this.rainLevel);
-            this.putLFloat(this.lightningLevel);
-            this.putBoolean(this.commandsEnabled);
-            this.putBoolean(this.isTexturePacksRequired);
-            this.putUnsignedVarInt(this.ruleDatas.length);
-            for (RuleData rule : this.ruleDatas) {
-                this.putRuleData(rule);
-            }
-            this.putString(this.levelId);
-            this.putString(this.worldName);
+            this.putStartGameBody();
             this.putString(this.premiumWorldTemplateId);
+            if (this.protocol >= ProtocolInfo.v1_1_3) {
+                this.putBoolean(this.unknown);
+                this.putLLong(this.currentTick);
+            }
             return;
         }
 
         this.putVarLong(this.entityUniqueId);
-        this.putVarLong(this.entityRuntimeId);
+        this.putUnsignedVarLong(this.entityRuntimeId);
+        this.putStartGameBody();
+    }
+
+    private void putStartGameBody() {
         this.putVector3f(this.x, this.y, this.z);
-        this.putLFloat(0);
-        this.putLFloat(0);
+        this.putLFloat(this.pitch);
+        this.putLFloat(this.yaw);
         this.putVarInt(this.seed);
         this.putVarInt(this.dimension);
         this.putVarInt(this.generator);
@@ -139,6 +133,12 @@ public class StartGamePacket extends DataPacket {
         this.putLFloat(this.lightningLevel);
         this.putBoolean(this.commandsEnabled);
         this.putBoolean(this.isTexturePacksRequired);
+        if (this.protocol >= ProtocolInfo.v1_1_0) {
+            this.putUnsignedVarInt(this.ruleDatas.length);
+            for (RuleData rule : this.ruleDatas) {
+                this.putRuleData(this.protocol, rule);
+            }
+        }
         this.putString(this.levelId);
         this.putString(this.worldName);
     }

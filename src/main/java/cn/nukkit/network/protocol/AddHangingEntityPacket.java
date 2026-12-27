@@ -19,8 +19,16 @@ public class AddHangingEntityPacket extends DataPacket {
 
     @Override
     public void decode() {
+        if (ProtocolInfo.isBefore0160(this.protocol)) {
+            this.entityUniqueId = this.getLong();
+            this.x = this.getInt();
+            this.y = this.getInt();
+            this.z = this.getInt();
+            this.unknown = this.getInt();
+            return;
+        }
         this.entityUniqueId = this.getVarLong();
-        this.entityRuntimeId = this.getVarLong();
+        this.entityRuntimeId = this.getUnsignedVarLong();
         BlockVector3 v3 = this.getBlockCoords();
         this.x = v3.x;
         this.y = v3.y;
@@ -31,8 +39,16 @@ public class AddHangingEntityPacket extends DataPacket {
     @Override
     public void encode() {
         this.reset();
+        if (ProtocolInfo.isBefore0160(this.protocol)) {
+            this.putLong(this.entityUniqueId);
+            this.putInt(this.x);
+            this.putInt(this.y);
+            this.putInt(this.z);
+            this.putInt(this.unknown);
+            return;
+        }
         this.putVarLong(this.entityUniqueId);
-        this.putVarLong(this.entityRuntimeId);
+        this.putUnsignedVarLong(this.entityRuntimeId);
         this.putBlockCoords(this.x, this.y, this.z);
         this.putVarInt(this.unknown);
     }

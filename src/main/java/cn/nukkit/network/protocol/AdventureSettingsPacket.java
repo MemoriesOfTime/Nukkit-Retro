@@ -38,32 +38,22 @@ public class AdventureSettingsPacket extends DataPacket {
 
     @Override
     public void decode() {
-        if (ProtocolInfo.isBefore0150(this.protocol)) {
+        if (this.protocol < ProtocolInfo.v0_14_2) {
             this.flags = this.getInt();
-            this.userPermission = this.getInt();
-            this.globalPermission = this.getInt();
-
-            this.worldImmutable = (this.flags & 0x01) != 0;
-            this.noPvp = false;
-            this.noPvm = false;
-            this.noMvp = false;
-            this.autoJump = (this.flags & 0x40) != 0;
-            this.allowFlight = (this.flags & 0x80) != 0;
-            this.noClip = (this.flags & 0x100) != 0;
-            this.worldBuilder = false;
-            this.isFlying = false;
-            this.muted = false;
+            this.applyLegacyFlags();
             return;
         }
 
-        if ((ProtocolInfo.isBefore0160(this.protocol))) {
+        if (ProtocolInfo.isBefore0160(this.protocol)) {
             this.flags = this.getInt();
             this.userPermission = this.getInt();
             this.globalPermission = this.getInt();
-        } else {
-            this.flags = (int) this.getUnsignedVarInt();
-            this.userPermission = (int) this.getUnsignedVarInt();
+            this.applyLegacyFlags();
+            return;
         }
+
+        this.flags = (int) this.getUnsignedVarInt();
+        this.userPermission = (int) this.getUnsignedVarInt();
         this.worldImmutable = (this.flags & 1) != 0;
         this.noPvp = (this.flags & (1 << 1)) != 0;
         this.noPvm = (this.flags & (1 << 2)) != 0;
@@ -73,23 +63,41 @@ public class AdventureSettingsPacket extends DataPacket {
         this.allowFlight = (this.flags & (1 << 6)) != 0;
         this.noClip = (this.flags & (1 << 7)) != 0;
         this.worldBuilder = (this.flags & (1 << 8)) != 0;
-        this.isFlying = (this.flags & (1 << 9)) != 0;
+        this.isFlying = this.protocol >= ProtocolInfo.v1_1_1 && (this.flags & (1 << 9)) != 0;
         this.muted = this.protocol >= ProtocolInfo.v1_1_0 && (this.flags & (1 << 10)) != 0;
+    }
+
+    private void applyLegacyFlags() {
+        this.worldImmutable = (this.flags & 0x01) != 0;
+        this.noPvp = (this.flags & 0x02) != 0;
+        this.noPvm = (this.flags & 0x04) != 0;
+        this.noMvp = (this.flags & 0x08) != 0;
+        this.autoJump = (this.flags & 0x40) != 0;
+        this.allowFlight = (this.flags & 0x80) != 0;
+        this.noClip = (this.flags & 0x100) != 0;
+        this.worldBuilder = false;
+        this.isFlying = false;
+        this.muted = false;
     }
 
     @Override
     public void encode() {
         this.reset();
         this.flags = 0;
-        if (ProtocolInfo.isBefore0150(this.protocol)) {
+        if (ProtocolInfo.isBefore0160(this.protocol)) {
             if (this.worldImmutable) this.flags |= 0x01;
+            if (this.noPvp) this.flags |= 0x02;
+            if (this.noPvm) this.flags |= 0x04;
+            if (this.noMvp) this.flags |= 0x08;
             if (this.autoJump) this.flags |= 0x40;
             if (this.allowFlight) this.flags |= 0x80;
             if (this.noClip) this.flags |= 0x100;
 
             this.putInt(this.flags);
-            this.putInt(2);
-            this.putInt(2);
+            if (this.protocol >= ProtocolInfo.v0_14_2) {
+                this.putInt(this.userPermission);
+                this.putInt(this.globalPermission);
+            }
             return;
         }
 
@@ -102,16 +110,11 @@ public class AdventureSettingsPacket extends DataPacket {
         if (this.allowFlight) this.flags |= 1 << 6;
         if (this.noClip) this.flags |= 1 << 7;
         if (this.worldBuilder) this.flags |= 1 << 8;
-        if (this.isFlying) this.flags |= 1 << 9;
+        if (this.protocol >= ProtocolInfo.v1_1_1 && this.isFlying) this.flags |= 1 << 9;
         if (this.protocol >= ProtocolInfo.v1_1_0 && this.muted) this.flags |= 1 << 10;
-        if (ProtocolInfo.isBefore0160(this.protocol)) {
-            this.putInt(this.flags);
-            this.putInt(this.userPermission);
-            this.putInt(this.globalPermission);
-        } else {
-            this.putUnsignedVarInt(this.flags);
-            this.putUnsignedVarInt(this.userPermission);
-        }
+
+        this.putUnsignedVarInt(this.flags);
+        this.putUnsignedVarInt(this.userPermission);
     }
 
     @Override

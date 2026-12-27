@@ -46,7 +46,7 @@ public class PlayerActionPacket extends DataPacket {
             this.z = this.getInt();
             this.face = this.getInt();
         } else {
-            this.entityId = this.getVarLong();
+            this.entityId = this.getUnsignedVarLong();
             this.action = this.getVarInt();
             BlockVector3 v = this.getBlockCoords();
             this.x = v.x;
@@ -67,7 +67,7 @@ public class PlayerActionPacket extends DataPacket {
             this.putInt(this.z);
             this.putInt(this.face);
         } else {
-            this.putVarLong(this.entityId);
+            this.putUnsignedVarLong(this.entityId);
             this.putVarInt(this.action);
             this.putBlockCoords(this.x, this.y, this.z);
             this.putVarInt(this.face);

@@ -35,27 +35,35 @@ public class EntityEventPacket extends DataPacket {
 
     @Override
     public void decode() {
-        if ((ProtocolInfo.isBefore0160(this.protocol))) {
+        if (this.protocol < ProtocolInfo.v0_15_0) {
             this.eid = this.getLong();
             this.event = (byte) this.getByte();
             this.unknown = 0;
-        } else {
-            this.eid = this.getVarLong();
+        } else if (this.protocol < ProtocolInfo.v0_16_0) {
+            this.eid = this.getLong();
             this.event = (byte) this.getByte();
-            this.unknown = this.getUnsignedVarInt();
+            this.unknown = this.getInt();
+        } else {
+            this.eid = this.getUnsignedVarLong();
+            this.event = (byte) this.getByte();
+            this.unknown = this.getVarInt();
         }
     }
 
     @Override
     public void encode() {
         this.reset();
-        if ((ProtocolInfo.isBefore0160(this.protocol))) {
+        if (this.protocol < ProtocolInfo.v0_15_0) {
             this.putLong(this.eid);
             this.putByte(this.event);
-        } else {
-            this.putVarLong(this.eid);
+        } else if (this.protocol < ProtocolInfo.v0_16_0) {
+            this.putLong(this.eid);
             this.putByte(this.event);
-            this.putUnsignedVarInt(this.unknown);
+            this.putInt((int) this.unknown);
+        } else {
+            this.putUnsignedVarLong(this.eid);
+            this.putByte(this.event);
+            this.putVarInt((int) this.unknown);
         }
     }
 }

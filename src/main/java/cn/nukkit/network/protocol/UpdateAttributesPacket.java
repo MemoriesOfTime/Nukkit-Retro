@@ -18,7 +18,43 @@ public class UpdateAttributesPacket extends DataPacket {
     }
 
     public void decode() {
-
+        if ((ProtocolInfo.isBefore0160(this.protocol))) {
+            this.entityId = this.getLong();
+            int count = this.getShort();
+            this.entries = new Attribute[count];
+            for (int i = 0; i < count; i++) {
+                float min = this.getFloat();
+                float max = this.getFloat();
+                float value = this.getFloat();
+                String name = this.getString();
+                Attribute entry = Attribute.getAttributeByName(name);
+                if (entry != null) {
+                    entry.setMinValue(min);
+                    entry.setMaxValue(max);
+                    entry.setValue(value);
+                }
+                this.entries[i] = entry;
+            }
+        } else {
+            this.entityId = this.getUnsignedVarLong();
+            int count = (int) this.getUnsignedVarInt();
+            this.entries = new Attribute[count];
+            for (int i = 0; i < count; i++) {
+                float min = this.getLFloat();
+                float max = this.getLFloat();
+                float value = this.getLFloat();
+                float defaultValue = this.getLFloat();
+                String name = this.getString();
+                Attribute entry = Attribute.getAttributeByName(name);
+                if (entry != null) {
+                    entry.setMinValue(min);
+                    entry.setMaxValue(max);
+                    entry.setDefaultValue(defaultValue);
+                    entry.setValue(value);
+                }
+                this.entries[i] = entry;
+            }
+        }
     }
 
     public void encode() {
@@ -39,7 +75,7 @@ public class UpdateAttributesPacket extends DataPacket {
                 }
             }
         } else {
-            this.putVarLong(this.entityId);
+            this.putUnsignedVarLong(this.entityId);
 
             if (this.entries == null) {
                 this.putUnsignedVarInt(0);

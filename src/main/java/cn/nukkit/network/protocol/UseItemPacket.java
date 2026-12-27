@@ -61,13 +61,13 @@ public class UseItemPacket extends DataPacket {
             this.posX = this.getFloat();
             this.posY = this.getFloat();
             this.posZ = this.getFloat();
-            this.slot = this.getInt();
+            this.slot = this.protocol >= ProtocolInfo.v0_14_3 ? this.getInt() : -1;
         } else {
             BlockVector3 v = this.getBlockCoords();
             this.x = v.x;
             this.y = v.y;
             this.z = v.z;
-            if (this.protocol >= ProtocolInfo.v1_0_0) {
+            if (this.protocol >= ProtocolInfo.v1_0_0_0) {
                 this.interactBlockId = (int) this.getUnsignedVarInt();
             }
             this.face = this.getVarInt();
@@ -79,7 +79,7 @@ public class UseItemPacket extends DataPacket {
             this.posX = playerPos.x;
             this.posY = playerPos.y;
             this.posZ = playerPos.z;
-            this.slot = this.getByte();
+            this.slot = this.getVarInt();
         }
         this.item = this.getSlot();
     }

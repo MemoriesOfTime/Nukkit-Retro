@@ -9,6 +9,7 @@ import cn.nukkit.item.enchantment.EnchantmentEntry;
 import cn.nukkit.item.enchantment.EnchantmentList;
 import cn.nukkit.utils.BinaryStream;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -30,61 +31,118 @@ public class CraftingDataPacket extends DataPacket {
     public List<Object> entries = new ArrayList<>();
     public boolean cleanRecipes;
 
-    private static int writeEntry(Object entry, BinaryStream stream) {
+    private static int writeEntry(Object entry, BinaryStream stream, int protocol) {
         if (entry instanceof ShapelessRecipe) {
-            return writeShapelessRecipe(((ShapelessRecipe) entry), stream);
+            return writeShapelessRecipe(((ShapelessRecipe) entry), stream, protocol);
         } else if (entry instanceof ShapedRecipe) {
-            return writeShapedRecipe(((ShapedRecipe) entry), stream);
+            return writeShapedRecipe(((ShapedRecipe) entry), stream, protocol);
         } else if (entry instanceof FurnaceRecipe) {
-            return writeFurnaceRecipe(((FurnaceRecipe) entry), stream);
+            return writeFurnaceRecipe(((FurnaceRecipe) entry), stream, protocol);
         } else if (entry instanceof EnchantmentList) {
+            if (!ProtocolInfo.isBefore0160(protocol)) {
+                return -1;
+            }
             return writeEnchantList(((EnchantmentList) entry), stream);
         }
         return -1;
     }
 
-    private static int writeShapelessRecipe(ShapelessRecipe recipe, BinaryStream stream) {
-        stream.putUnsignedVarInt(recipe.getIngredientCount());
+    private static void putLegacySlot(BinaryStream stream, Item item, int protocol) {
+        if (item == null || item.getId() == 0) {
+            stream.putShort(0);
+            return;
+        }
+        stream.putShort(item.getId());
+        stream.putByte((byte) item.getCount());
+        stream.putShort(item.hasMeta() ? item.getDamage() : -1);
+        byte[] nbt = item.getCompoundTag();
+        if (protocol > ProtocolInfo.v0_13_2) {
+            stream.putLShort(nbt.length);
+        } else {
+            stream.putShort(nbt.length);
+        }
+        stream.put(nbt);
+    }
 
-        for (Item item : recipe.getIngredientList()) {
-            stream.putSlot(item);
+    private static int writeShapelessRecipe(ShapelessRecipe recipe, BinaryStream stream, int protocol) {
+        if (ProtocolInfo.isBefore0160(protocol)) {
+            stream.putInt(recipe.getIngredientCount());
+
+            for (Item item : recipe.getIngredientList()) {
+                putLegacySlot(stream, item, protocol);
+            }
+
+            stream.putInt(1);
+            putLegacySlot(stream, recipe.getResult(), protocol);
+        } else {
+            stream.putUnsignedVarInt(recipe.getIngredientCount());
+
+            for (Item item : recipe.getIngredientList()) {
+                stream.putSlot(item, protocol);
+            }
+
+            stream.putUnsignedVarInt(1);
+            stream.putSlot(recipe.getResult(), protocol);
         }
 
-        stream.putUnsignedVarInt(1);
-        stream.putSlot(recipe.getResult());
-        stream.putUUID(recipe.getId());
+        stream.putUUID(recipe.getId(), protocol);
 
         return CraftingDataPacket.ENTRY_SHAPELESS;
     }
 
-    private static int writeShapedRecipe(ShapedRecipe recipe, BinaryStream stream) {
-        stream.putVarInt(recipe.getWidth());
-        stream.putVarInt(recipe.getHeight());
+    private static int writeShapedRecipe(ShapedRecipe recipe, BinaryStream stream, int protocol) {
+        if (ProtocolInfo.isBefore0160(protocol)) {
+            stream.putInt(recipe.getWidth());
+            stream.putInt(recipe.getHeight());
 
-        for (int z = 0; z < recipe.getHeight(); ++z) {
-            for (int x = 0; x < recipe.getWidth(); ++x) {
-                stream.putSlot(recipe.getIngredient(x, z));
+            for (int z = 0; z < recipe.getHeight(); ++z) {
+                for (int x = 0; x < recipe.getWidth(); ++x) {
+                    putLegacySlot(stream, recipe.getIngredient(x, z), protocol);
+                }
             }
+
+            stream.putInt(1);
+            putLegacySlot(stream, recipe.getResult(), protocol);
+        } else {
+            stream.putVarInt(recipe.getWidth());
+            stream.putVarInt(recipe.getHeight());
+
+            for (int z = 0; z < recipe.getHeight(); ++z) {
+                for (int x = 0; x < recipe.getWidth(); ++x) {
+                    stream.putSlot(recipe.getIngredient(x, z), protocol);
+                }
+            }
+
+            stream.putUnsignedVarInt(1);
+            stream.putSlot(recipe.getResult(), protocol);
         }
 
-        stream.putUnsignedVarInt(1);
-        stream.putSlot(recipe.getResult());
-
-        stream.putUUID(recipe.getId());
+        stream.putUUID(recipe.getId(), protocol);
 
         return CraftingDataPacket.ENTRY_SHAPED;
     }
 
-    private static int writeFurnaceRecipe(FurnaceRecipe recipe, BinaryStream stream) {
+    private static int writeFurnaceRecipe(FurnaceRecipe recipe, BinaryStream stream, int protocol) {
+        boolean legacy = ProtocolInfo.isBefore0160(protocol);
         if (recipe.getInput().hasMeta()) { //Data recipe
-            stream.putVarInt(recipe.getInput().getId());
-            stream.putVarInt(recipe.getInput().getDamage());
-            stream.putSlot(recipe.getResult());
+            if (legacy) {
+                stream.putInt((recipe.getInput().getId() << 16) | (recipe.getInput().getDamage() & 0xffff));
+                putLegacySlot(stream, recipe.getResult(), protocol);
+            } else {
+                stream.putVarInt(recipe.getInput().getId());
+                stream.putVarInt(recipe.getInput().getDamage());
+                stream.putSlot(recipe.getResult(), protocol);
+            }
 
             return CraftingDataPacket.ENTRY_FURNACE_DATA;
         } else {
-            stream.putVarInt(recipe.getInput().getId());
-            stream.putSlot(recipe.getResult());
+            if (legacy) {
+                stream.putInt(recipe.getInput().getId());
+                putLegacySlot(stream, recipe.getResult(), protocol);
+            } else {
+                stream.putVarInt(recipe.getInput().getId());
+                stream.putSlot(recipe.getResult(), protocol);
+            }
 
             return CraftingDataPacket.ENTRY_FURNACE;
         }
@@ -94,13 +152,15 @@ public class CraftingDataPacket extends DataPacket {
         stream.putByte((byte) list.getSize());
         for (int i = 0; i < list.getSize(); ++i) {
             EnchantmentEntry entry = list.getSlot(i);
-            stream.putUnsignedVarInt(entry.getCost());
-            stream.putUnsignedVarInt(entry.getEnchantments().length);
+            stream.putInt(entry.getCost());
+            stream.putByte((byte) entry.getEnchantments().length);
             for (Enchantment enchantment : entry.getEnchantments()) {
-                stream.putUnsignedVarInt(enchantment.getId());
-                stream.putUnsignedVarInt(enchantment.getLevel());
+                stream.putInt(enchantment.getId());
+                stream.putInt(enchantment.getLevel());
             }
-            stream.putString(entry.getRandomName());
+            byte[] name = entry.getRandomName().getBytes(StandardCharsets.UTF_8);
+            stream.putShort(name.length);
+            stream.put(name);
         }
         return CraftingDataPacket.ENTRY_ENCHANT_LIST;
     }
@@ -135,20 +195,34 @@ public class CraftingDataPacket extends DataPacket {
     @Override
     public void encode() {
         this.reset();
-        this.putUnsignedVarInt(entries.size());
 
-        BinaryStream writer = new BinaryStream();
-
+        boolean legacy = ProtocolInfo.isBefore0160(this.protocol);
+        List<Object> toWrite = new ArrayList<>();
         for (Object entry : entries) {
-            int entryType = writeEntry(entry, writer);
-            if (entryType >= 0) {
+            if (!legacy && entry instanceof EnchantmentList) {
+                continue;
+            }
+            toWrite.add(entry);
+        }
+
+        if (legacy) {
+            this.putInt(toWrite.size());
+        } else {
+            this.putUnsignedVarInt(toWrite.size());
+        }
+
+        for (Object entry : toWrite) {
+            BinaryStream writer = new BinaryStream();
+            int entryType = writeEntry(entry, writer, this.protocol);
+            if (legacy) {
+                byte[] payload = writer.getBuffer();
+                this.putInt(entryType);
+                this.putInt(payload.length);
+                this.put(payload);
+            } else {
                 this.putVarInt(entryType);
                 this.put(writer.getBuffer());
-            } else {
-                this.putVarInt(-1);
             }
-
-            writer.reset();
         }
 
         this.putBoolean(cleanRecipes);

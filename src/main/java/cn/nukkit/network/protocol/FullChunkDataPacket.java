@@ -29,6 +29,9 @@ public class FullChunkDataPacket extends DataPacket {
         } else {
             this.chunkX = this.getVarInt();
             this.chunkZ = this.getVarInt();
+            if (this.protocol == ProtocolInfo.v0_16_0) {
+                this.order = (byte) this.getByte();
+            }
             this.data = this.getByteArray();
         }
     }
@@ -45,6 +48,9 @@ public class FullChunkDataPacket extends DataPacket {
         } else {
             this.putVarInt(this.chunkX);
             this.putVarInt(this.chunkZ);
+            if (this.protocol == ProtocolInfo.v0_16_0) {
+                this.putByte(this.order);
+            }
             this.putByteArray(this.data);
         }
     }

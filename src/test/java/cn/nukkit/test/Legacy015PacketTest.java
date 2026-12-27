@@ -72,6 +72,8 @@ class Legacy015PacketTest {
         packet.b1 = true;
         packet.b2 = false;
         packet.b3 = true;
+        packet.rainLevel = 0.25f;
+        packet.lightningLevel = 0.75f;
         packet.unknownstr = "";
         packet.encode();
 
@@ -90,6 +92,8 @@ class Legacy015PacketTest {
         expected.putBoolean(packet.b1);
         expected.putBoolean(packet.b2);
         expected.putBoolean(packet.b3);
+        expected.putFloat(packet.rainLevel);
+        expected.putFloat(packet.lightningLevel);
         // 0.15.x uses short-prefixed strings (DataPacket overrides putString)
         expected.putShort(packet.unknownstr.length());
         expected.put(packet.unknownstr.getBytes());

@@ -1,5 +1,6 @@
 package cn.nukkit.network.protocol;
 
+import cn.nukkit.item.Item;
 import cn.nukkit.math.BlockVector3;
 
 /**
@@ -12,13 +13,24 @@ public class ItemFrameDropItemPacket extends DataPacket {
     public int x;
     public int y;
     public int z;
+    public Item item;
 
     @Override
     public void decode() {
-        BlockVector3 v = this.getBlockCoords();
-        this.z = v.z;
-        this.y = v.y;
-        this.x = v.x;
+        if (this.protocol < ProtocolInfo.v0_16_0) {
+            this.z = this.getInt();
+            this.y = this.getInt();
+            this.x = this.getInt();
+            this.item = this.getSlot(this.protocol);
+        } else {
+            BlockVector3 v = this.getBlockCoords();
+            this.z = v.z;
+            this.y = v.y;
+            this.x = v.x;
+            if (this.protocol < ProtocolInfo.v1_0_4) {
+                this.item = this.getSlot(this.protocol);
+            }
+        }
     }
 
     @Override

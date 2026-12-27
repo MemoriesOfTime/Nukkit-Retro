@@ -26,7 +26,22 @@ public class MobEffectPacket extends DataPacket {
 
     @Override
     public void decode() {
+        if ((ProtocolInfo.isBefore0160(this.protocol))) {
+            this.eid = this.getLong();
+            this.eventId = this.getByte();
+            this.effectId = this.getByte();
+            this.amplifier = this.getByte();
+            this.particles = this.getBoolean();
+            this.duration = this.getInt();
+            return;
+        }
 
+        this.eid = this.getUnsignedVarLong();
+        this.eventId = this.getByte();
+        this.effectId = this.getVarInt();
+        this.amplifier = this.getVarInt();
+        this.particles = this.getBoolean();
+        this.duration = this.getVarInt();
     }
 
     @Override
@@ -42,7 +57,7 @@ public class MobEffectPacket extends DataPacket {
             return;
         }
 
-        this.putVarLong(this.eid);
+        this.putUnsignedVarLong(this.eid);
         this.putByte((byte) this.eventId);
         this.putVarInt(this.effectId);
         this.putVarInt(this.amplifier);

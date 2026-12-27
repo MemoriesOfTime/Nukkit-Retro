@@ -17,7 +17,13 @@ public class SetTimePacket extends DataPacket {
 
     @Override
     public void decode() {
-
+        if ((ProtocolInfo.isBefore0160(this.protocol))) {
+            this.time = this.getInt();
+            this.started = this.getByte() != 0;
+        } else {
+            this.time = this.getVarInt();
+            this.started = this.protocol >= ProtocolInfo.v1_1_0 || this.getBoolean();
+        }
     }
 
     @Override
@@ -28,7 +34,9 @@ public class SetTimePacket extends DataPacket {
             this.putByte((byte) (this.started ? 1 : 0));
         } else {
             this.putVarInt(this.time);
-            this.putBoolean(this.started);
+            if (this.protocol < ProtocolInfo.v1_1_0) {
+                this.putBoolean(this.started);
+            }
         }
     }
 

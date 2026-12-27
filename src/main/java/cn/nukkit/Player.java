@@ -4904,6 +4904,11 @@ public class Player extends EntityHuman implements CommandSender, InventoryHolde
         BossEventPacket pkBoss = new BossEventPacket();
         pkBoss.eid = bossBarId;
         pkBoss.type = BossEventPacket.ADD;
+        pkBoss.title = text;
+        pkBoss.health = length;
+        pkBoss.flags = 0;
+        pkBoss.color = 0;
+        pkBoss.overlay = 0;
         this.dataPacket(pkBoss);
         return bossBarId;
     }
@@ -4942,6 +4947,7 @@ public class Player extends EntityHuman implements CommandSender, InventoryHolde
         BossEventPacket pkBoss = new BossEventPacket();
         pkBoss.eid = bossBarId;
         pkBoss.type = BossEventPacket.UPDATE;
+        pkBoss.healthPercent = length;
         this.dataPacket(pkBoss);
         return;
     }

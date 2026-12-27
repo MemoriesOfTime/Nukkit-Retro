@@ -21,9 +21,9 @@ public class BlockEntityDataPacket extends DataPacket {
 
     @Override
     public void decode() {
-        if (ProtocolInfo.isBefore0140(this.protocol)) {
+        if (ProtocolInfo.isBefore0160(this.protocol)) {
             this.x = this.getInt();
-            this.y = this.getByte();
+            this.y = this.getInt();
             this.z = this.getInt();
         } else {
             BlockVector3 v = this.getBlockCoords();
@@ -37,9 +37,9 @@ public class BlockEntityDataPacket extends DataPacket {
     @Override
     public void encode() {
         this.reset();
-        if (ProtocolInfo.isBefore0140(this.protocol)) {
+        if (ProtocolInfo.isBefore0160(this.protocol)) {
             this.putInt(this.x);
-            this.putByte((byte) this.y);
+            this.putInt(this.y);
             this.putInt(this.z);
         } else {
             this.putBlockCoords(this.x, this.y, this.z);

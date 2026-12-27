@@ -16,12 +16,15 @@ public class AnimatePacket extends DataPacket {
         if ((ProtocolInfo.isBefore0160(this.protocol))) {
             this.action = this.getByte();
             this.eid = this.getLong();
+            if ((this.action & 0x80) != 0) {
+                this.unknown = this.getFloat();
+            }
         } else {
             this.action = this.getVarInt();
-            this.eid = getVarLong();
-        }
-        if (this.protocol >= ProtocolInfo.v1_1_0 && (this.action & 0x80) != 0) {
-            this.unknown = this.getLFloat();
+            this.eid = this.getUnsignedVarLong();
+            if ((this.action & 0x80) != 0) {
+                this.unknown = this.getLFloat();
+            }
         }
     }
 
@@ -31,12 +34,15 @@ public class AnimatePacket extends DataPacket {
         if ((ProtocolInfo.isBefore0160(this.protocol))) {
             this.putByte((byte) this.action);
             this.putLong(this.eid);
+            if ((this.action & 0x80) != 0) {
+                this.putFloat(this.unknown);
+            }
         } else {
             this.putVarInt(this.action);
-            this.putVarLong(this.eid);
-        }
-        if (this.protocol >= ProtocolInfo.v1_1_0 && (this.action & 0x80) != 0) {
-            this.putLFloat(this.unknown);
+            this.putUnsignedVarLong(this.eid);
+            if ((this.action & 0x80) != 0) {
+                this.putLFloat(this.unknown);
+            }
         }
     }
 

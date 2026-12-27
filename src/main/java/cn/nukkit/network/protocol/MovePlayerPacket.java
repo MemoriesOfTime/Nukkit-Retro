@@ -23,6 +23,8 @@ public class MovePlayerPacket extends DataPacket {
     public byte mode = MODE_NORMAL;
     public boolean onGround;
     public long ridingEid;
+    public int teleportX;
+    public int teleportY;
 
     @Override
     public void decode() {
@@ -35,7 +37,7 @@ public class MovePlayerPacket extends DataPacket {
             this.headYaw = this.getFloat();
             this.pitch = this.getFloat();
         } else {
-            this.eid = this.getVarLong();
+            this.eid = this.getUnsignedVarLong();
             Vector3f v = this.getVector3f();
             this.x = v.x;
             this.y = v.y;
@@ -46,8 +48,12 @@ public class MovePlayerPacket extends DataPacket {
         }
         this.mode = (byte) this.getByte();
         this.onGround = ProtocolInfo.isBefore0160(this.protocol) ? this.getByte() > 0 : this.getBoolean();
-        if (this.protocol >= ProtocolInfo.v1_1_0) {
-            this.ridingEid = this.getVarLong();
+        if (this.protocol >= ProtocolInfo.v1_1_1) {
+            this.ridingEid = this.getUnsignedVarLong();
+            if (this.protocol >= ProtocolInfo.v1_1_2 && this.mode == MODE_ROTATION) {
+                this.teleportX = this.getLInt();
+                this.teleportY = this.getLInt();
+            }
         }
     }
 
@@ -63,7 +69,7 @@ public class MovePlayerPacket extends DataPacket {
             this.putFloat(this.headYaw);
             this.putFloat(this.pitch);
         } else {
-            this.putVarLong(this.eid);
+            this.putUnsignedVarLong(this.eid);
             this.putVector3f(this.x, this.y, this.z);
             this.putLFloat(this.pitch);
             this.putLFloat(this.yaw);
@@ -75,8 +81,12 @@ public class MovePlayerPacket extends DataPacket {
         } else {
             this.putBoolean(this.onGround);
         }
-        if (this.protocol >= ProtocolInfo.v1_1_0) {
-            this.putVarLong(this.ridingEid);
+        if (this.protocol >= ProtocolInfo.v1_1_1) {
+            this.putUnsignedVarLong(this.ridingEid);
+            if (this.protocol >= ProtocolInfo.v1_1_2 && this.mode == MODE_ROTATION) {
+                this.putLInt(this.teleportX);
+                this.putLInt(this.teleportY);
+            }
         }
     }
 

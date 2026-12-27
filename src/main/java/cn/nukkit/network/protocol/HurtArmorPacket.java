@@ -17,7 +17,11 @@ public class HurtArmorPacket extends DataPacket {
     @Override
     public void encode() {
         this.reset();
-        this.putVarInt(this.health);
+        if (this.protocol < ProtocolInfo.v0_16_0) {
+            this.putByte((byte) this.health);
+        } else {
+            this.putVarInt(this.health);
+        }
     }
 
     @Override

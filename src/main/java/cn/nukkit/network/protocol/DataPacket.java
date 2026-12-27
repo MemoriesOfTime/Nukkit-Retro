@@ -6,6 +6,7 @@ import cn.nukkit.raknet.protocol.EncapsulatedPacket;
 import cn.nukkit.utils.BinaryStream;
 
 import java.nio.charset.StandardCharsets;
+import java.util.UUID;
 
 /**
  * author: MagicDroidX
@@ -64,34 +65,54 @@ public abstract class DataPacket extends BinaryStream implements Cloneable {
     }
 
     @Override
+    public void putUUID(UUID uuid) {
+        this.putUUID(uuid, this.protocol);
+    }
+
+    @Override
+    public UUID getUUID() {
+        return this.getUUID(this.protocol);
+    }
+
+    @Override
     public Item getSlot() {
-        if (ProtocolInfo.isBefore0160(this.protocol)) {
+        return this.getSlot(this.protocol);
+    }
+
+    @Override
+    public Item getSlot(int protocol) {
+        if (ProtocolInfo.isBefore0160(protocol)) {
             if (this.feof()) {
                 return Item.get(0, 0, 0);
             }
-            int id = this.getShort();
+            int id = (short) this.getShort();
             if (id <= 0) {
                 return Item.get(0, 0, 0);
             }
 
             int count = this.getByte() & 0xff;
-            int data = this.getShort();
-            int nbtLen = 0;
-            if(this.protocol > ProtocolInfo.v0_13_2){
+            int data = (short) this.getShort();
+            int nbtLen;
+            if (protocol > ProtocolInfo.v0_13_2) {
                 nbtLen = this.getLShort();
-            }else{
+            } else {
                 nbtLen = this.getShort();
             }
             byte[] nbt = nbtLen > 0 ? this.get(nbtLen) : new byte[0];
 
             return Item.get(id, data, count, nbt);
         }
-        return super.getSlot();
+        return super.getSlot(protocol);
     }
 
     @Override
     public void putSlot(Item item) {
-        if (ProtocolInfo.isBefore0160(this.protocol)) {
+        this.putSlot(item, this.protocol);
+    }
+
+    @Override
+    public void putSlot(Item item, int protocol) {
+        if (ProtocolInfo.isBefore0160(protocol)) {
             if (item == null || item.getId() == 0) {
                 this.putShort(0);
                 return;
@@ -101,15 +122,15 @@ public abstract class DataPacket extends BinaryStream implements Cloneable {
             this.putByte((byte) item.getCount());
             this.putShort(item.hasMeta() ? item.getDamage() : -1);
             byte[] nbt = item.getCompoundTag();
-            if(this.protocol > ProtocolInfo.v0_13_2){
+            if (protocol > ProtocolInfo.v0_13_2) {
                 this.putLShort(nbt.length);
-            }else{
+            } else {
                 this.putShort(nbt.length);
             }
             this.put(nbt);
             return;
         }
-        super.putSlot(item);
+        super.putSlot(item, protocol);
     }
 
     @Override

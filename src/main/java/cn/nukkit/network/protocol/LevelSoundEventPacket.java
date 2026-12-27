@@ -124,10 +124,20 @@ public class LevelSoundEventPacket extends DataPacket {
     public boolean unknownBool;
     public boolean disableRelativeVolume;
 
+    private static final int[] SOUND_016_TO_MODERN = new int[]{
+            0, 1, 2, 3, 4, 5, 6, 7, 8, 9,
+            11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
+            28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39,
+            42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53,
+            55, 56, 58, 59, 60, 61,
+            64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86,
+            106, 107
+    };
+
     @Override
     public void decode() {
         int rawSound = this.getByte();
-        this.sound = this.protocol < ProtocolInfo.v1_1_0 ? fromLegacySound(rawSound) : rawSound;
+        this.sound = this.mapIncomingSound(rawSound);
         Vector3f v = this.getVector3f();
         this.x = v.x;
         this.y = v.y;
@@ -141,7 +151,7 @@ public class LevelSoundEventPacket extends DataPacket {
     @Override
     public void encode() {
         this.reset();
-        this.putByte((byte) (this.protocol < ProtocolInfo.v1_1_0 ? toLegacySound(this.sound) : this.sound));
+        this.putByte((byte) this.mapOutgoingSound(this.sound));
         this.putVector3f(this.x, this.y, this.z);
         this.putVarInt(this.extraData);
         this.putVarInt(this.pitch);
@@ -152,6 +162,100 @@ public class LevelSoundEventPacket extends DataPacket {
     @Override
     public byte pid() {
         return NETWORK_ID;
+    }
+
+    private int mapIncomingSound(int wire) {
+        int protocol = this.protocol;
+        if (protocol >= ProtocolInfo.v1_1_0) {
+            return wire;
+        }
+        if (protocol >= ProtocolInfo.v1_0_5) {
+            if (wire <= 61) return wire;
+            if (wire >= 62 && wire <= 93) return wire + 2;
+            if (wire == 94) return SOUND_CHORUSGROW;
+            if (wire == 95) return SOUND_CHORUSDEATH;
+            if (wire == 96) return SOUND_DEFAULT;
+            if (wire == 97) return SOUND_UNDEFINED;
+            return SOUND_UNDEFINED;
+        }
+        if (protocol >= ProtocolInfo.v1_0_4) {
+            if (wire <= 61) return wire;
+            if (wire >= 62 && wire <= 93) return wire + 2;
+            if (wire == 94) return SOUND_DEFAULT;
+            if (wire == 95) return SOUND_UNDEFINED;
+            return SOUND_UNDEFINED;
+        }
+        if (protocol >= ProtocolInfo.v1_0_0) {
+            if (wire <= 61) return wire;
+            if (wire >= 62 && wire <= 89) return wire + 2;
+            if (wire == 90) return SOUND_DEFAULT;
+            if (wire == 91) return SOUND_UNDEFINED;
+            return SOUND_UNDEFINED;
+        }
+        if (protocol >= ProtocolInfo.v1_0_0_0) {
+            if (wire <= 56) return wire;
+            if (wire >= 57 && wire <= 60) return wire + 1;
+            if (wire == 61) return SOUND_POWER_ON;
+            if (wire >= 62 && wire <= 88) return wire + 3;
+            if (wire == 89) return SOUND_DEFAULT;
+            if (wire == 90) return SOUND_UNDEFINED;
+            return SOUND_UNDEFINED;
+        }
+        if (protocol >= ProtocolInfo.v0_16_0) {
+            if (wire >= 0 && wire < SOUND_016_TO_MODERN.length) {
+                return SOUND_016_TO_MODERN[wire];
+            }
+            return SOUND_UNDEFINED;
+        }
+        return fromLegacySound(wire);
+    }
+
+    private int mapOutgoingSound(int sound) {
+        int protocol = this.protocol;
+        if (protocol >= ProtocolInfo.v1_1_0) {
+            return sound;
+        }
+        if (protocol >= ProtocolInfo.v1_0_5) {
+            if (sound <= 61) return sound;
+            if (sound >= 64 && sound <= 95) return sound - 2;
+            if (sound == SOUND_CHORUSGROW) return 94;
+            if (sound == SOUND_CHORUSDEATH) return 95;
+            if (sound == SOUND_DEFAULT) return 96;
+            if (sound == SOUND_UNDEFINED) return 97;
+            return 97;
+        }
+        if (protocol >= ProtocolInfo.v1_0_4) {
+            if (sound <= 61) return sound;
+            if (sound >= 64 && sound <= 95) return sound - 2;
+            if (sound == SOUND_DEFAULT) return 94;
+            if (sound == SOUND_UNDEFINED) return 95;
+            return 95;
+        }
+        if (protocol >= ProtocolInfo.v1_0_0) {
+            if (sound <= 61) return sound;
+            if (sound >= 64 && sound <= 91) return sound - 2;
+            if (sound == SOUND_DEFAULT) return 90;
+            if (sound == SOUND_UNDEFINED) return 91;
+            return 91;
+        }
+        if (protocol >= ProtocolInfo.v1_0_0_0) {
+            if (sound <= 56) return sound;
+            if (sound >= 58 && sound <= 61) return sound - 1;
+            if (sound == 64) return 61;
+            if (sound >= 65 && sound <= 91) return sound - 3;
+            if (sound == SOUND_DEFAULT) return 89;
+            if (sound == SOUND_UNDEFINED) return 90;
+            return 90;
+        }
+        if (protocol >= ProtocolInfo.v0_16_0) {
+            for (int i = 0; i < SOUND_016_TO_MODERN.length; i++) {
+                if (SOUND_016_TO_MODERN[i] == sound) {
+                    return i;
+                }
+            }
+            return 80;
+        }
+        return toLegacySound(sound);
     }
 
     private int toLegacySound(int sound) {

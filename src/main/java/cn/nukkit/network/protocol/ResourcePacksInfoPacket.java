@@ -20,18 +20,30 @@ public class ResourcePacksInfoPacket extends DataPacket {
         this.reset();
         this.putBoolean(this.mustAccept);
 
-        this.putLShort(this.behaviourPackEntries.length);
-        for (ResourcePack entry : this.behaviourPackEntries) {
-            this.putString(entry.getPackId());
-            this.putString(entry.getPackVersion());
-            this.putLLong(entry.getPackSize());
-        }
+        this.encodePackList(this.behaviourPackEntries);
+        this.encodePackList(this.resourcePackEntries);
+    }
 
-        this.putLShort(this.resourcePackEntries.length);
-        for (ResourcePack entry : this.resourcePackEntries) {
+    private void encodePackList(ResourcePack[] entries) {
+        boolean v110 = this.protocol >= ProtocolInfo.v1_1_0 && this.protocol < ProtocolInfo.v1_1_1;
+        boolean hasExtraString = (this.protocol >= ProtocolInfo.v1_0_6 && this.protocol < ProtocolInfo.v1_1_0)
+                || this.protocol >= ProtocolInfo.v1_1_1;
+        if (v110) {
+            this.putUnsignedVarInt(entries.length);
+        } else {
+            this.putLShort(entries.length);
+        }
+        for (ResourcePack entry : entries) {
             this.putString(entry.getPackId());
             this.putString(entry.getPackVersion());
-            this.putLLong(entry.getPackSize());
+            if (v110) {
+                this.putUnsignedVarLong(entry.getPackSize());
+            } else {
+                this.putLLong(entry.getPackSize());
+            }
+            if (hasExtraString) {
+                this.putString("");
+            }
         }
     }
 

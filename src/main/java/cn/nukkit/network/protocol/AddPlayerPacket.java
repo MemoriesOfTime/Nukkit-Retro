@@ -53,16 +53,16 @@ public class AddPlayerPacket extends DataPacket {
             this.putFloat(this.speedY);
             this.putFloat(this.speedZ);
             this.putFloat(this.yaw);
-            this.putFloat(this.yaw);
+            this.putFloat(Float.isNaN(this.headYaw) ? this.yaw : this.headYaw);
             this.putFloat(this.pitch);
         } else {
             this.putVarLong(this.entityUniqueId);
-            this.putVarLong(this.entityRuntimeId);
+            this.putUnsignedVarLong(this.entityRuntimeId);
             this.putVector3f(this.x, this.y, this.z);
             this.putVector3f(this.speedX, this.speedY, this.speedZ);
             this.putLFloat(this.pitch);
-            this.putLFloat(Float.isNaN(this.headYaw) ? this.yaw : this.headYaw);
             this.putLFloat(this.yaw);
+            this.putLFloat(Float.isNaN(this.headYaw) ? this.yaw : this.headYaw);
         }
         this.putSlot(this.item);
 

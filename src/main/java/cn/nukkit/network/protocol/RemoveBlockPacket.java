@@ -9,6 +9,7 @@ public class RemoveBlockPacket extends DataPacket {
 
     public static final byte NETWORK_ID = ProtocolInfo.REMOVE_BLOCK_PACKET;
 
+    public long eid;
     public int x;
     public int y;
     public int z;
@@ -16,9 +17,10 @@ public class RemoveBlockPacket extends DataPacket {
     @Override
     public void decode() {
         if (ProtocolInfo.isBefore0160(this.protocol)) {
+            this.eid = this.getLong();
             this.x = this.getInt();
-            this.y = this.getInt();
             this.z = this.getInt();
+            this.y = this.getByte();
         } else {
             BlockVector3 v = this.getBlockCoords();
             this.x = v.x;

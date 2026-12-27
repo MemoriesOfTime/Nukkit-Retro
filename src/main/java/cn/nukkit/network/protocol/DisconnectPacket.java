@@ -21,7 +21,7 @@ public class DisconnectPacket extends DataPacket {
             this.message = this.getString();
         } else {
             this.hideDisconnectionScreen = this.getBoolean();
-            this.message = this.feof() ? "" : this.getString();
+            this.message = this.hideDisconnectionScreen || this.feof() ? "" : this.getString();
         }
     }
 
@@ -33,7 +33,7 @@ public class DisconnectPacket extends DataPacket {
             return;
         }
         this.putBoolean(this.hideDisconnectionScreen);
-        if (this.protocol < ProtocolInfo.v1_1_0 || !this.hideDisconnectionScreen) {
+        if (!this.hideDisconnectionScreen) {
             this.putString(this.message);
         }
     }

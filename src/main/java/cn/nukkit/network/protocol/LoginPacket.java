@@ -75,20 +75,18 @@ public class LoginPacket extends DataPacket {
             if (Nukkit.DEBUG > 1) {
                 Server.getInstance().getLogger().debug("LoginPacket.decode: 0.16.0+ format, gameEdition=" + this.gameEdition);
             }
-            if (this.clientProtocol >= ProtocolInfo.v1_1_0) {
+            if (this.clientProtocol >= ProtocolInfo.v1_1_1) {
                 this.setBuffer(this.getByteArray(), 0);
-            } else if (this.clientProtocol < ProtocolInfo.v1_1_0) {
+            } else {
                 byte[] str;
                 try {
-                    byte[] compressed = this.get((int) this.getUnsignedVarInt());
+                    byte[] compressed = this.getByteArray();
                     str = Zlib.inflateAuto(compressed, 64 * 1024 * 1024);
                 } catch (Exception e) {
                     Server.getInstance().getLogger().error("Failed to decompress login data for legacy protocol " + this.clientProtocol, e);
                     return;
                 }
                 this.setBuffer(str, 0);
-            } else {
-                this.setBuffer(this.getByteArray(), 0);
             }
         }
         decodeChainData();
@@ -169,9 +167,6 @@ public class LoginPacket extends DataPacket {
             }
 
             boolean slim = this.getBoolean();
-            if (!this.feof()) {
-                this.getByte(); // legacy alpha byte, retained only for compatibility
-            }
 
             int skinLength = !this.feof() && this.getCount() - this.getOffset() >= 2 ? this.getShort() & 0xffff : 0;
             int readable = Math.max(0, this.getCount() - this.getOffset());

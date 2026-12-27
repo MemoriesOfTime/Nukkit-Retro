@@ -23,9 +23,20 @@ public class GameRulesChangedPacket extends DataPacket {
     @Override
     public void encode() {
         this.reset();
-        this.putInt(this.ruleDatas.length);
+        if (this.protocol < ProtocolInfo.v0_16_0) {
+            this.putInt(this.ruleDatas.length);
+            for (RuleData rule : this.ruleDatas) {
+                this.putRuleData(rule);
+            }
+            return;
+        }
+        if (this.protocol < ProtocolInfo.v1_1_0) {
+            this.putLInt(this.ruleDatas.length);
+        } else {
+            this.putUnsignedVarInt(this.ruleDatas.length);
+        }
         for (RuleData rule : this.ruleDatas) {
-            this.putRuleData(rule);
+            this.putRuleData(this.protocol, rule);
         }
     }
 }

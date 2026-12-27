@@ -22,20 +22,34 @@ public class CraftingEventPacket extends DataPacket {
     @Override
     public void decode() {
         this.windowId = this.getByte();
-        this.type = (int) this.getUnsignedVarInt();
-        this.id = this.getUUID();
+        if (ProtocolInfo.isBefore0160(this.protocol)) {
+            this.type = this.getInt();
+            this.id = this.getUUID(this.protocol);
 
-        int inputSize = (int) this.getUnsignedVarInt();
-        this.input = new Item[inputSize];
-        for (int i = 0; i < inputSize && i < 128; ++i) {
-            this.input[i] = this.getSlot();
-        }
+            int inputSize = this.getInt();
+            this.input = this.readItems(inputSize);
+            int outputSize = this.getInt();
+            this.output = this.readItems(outputSize);
+        } else {
+            this.type = this.getVarInt();
+            this.id = this.getUUID(this.protocol);
 
-        int outputSize = (int) this.getUnsignedVarInt();
-        this.output = new Item[outputSize];
-        for (int i = 0; i < outputSize && i < 128; ++i) {
-            this.output[i] = getSlot();
+            int inputSize = (int) this.getUnsignedVarInt();
+            this.input = this.readItems(inputSize);
+            int outputSize = (int) this.getUnsignedVarInt();
+            this.output = this.readItems(outputSize);
         }
+    }
+
+    private Item[] readItems(int count) {
+        if (count <= 0) {
+            return new Item[0];
+        }
+        Item[] items = new Item[count];
+        for (int i = 0; i < count; ++i) {
+            items[i] = this.getSlot(this.protocol);
+        }
+        return items;
     }
 
     @Override

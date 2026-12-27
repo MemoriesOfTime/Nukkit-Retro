@@ -153,12 +153,7 @@ public class TransportRakNetInterface implements AdvancedSourceInterface {
             packet.tryEncode();
             buffer = packet.getBuffer();
         } else if (packet.pid() == ProtocolInfo.BATCH_PACKET) {
-            byte[] payload = ((BatchPacket) packet).payload;
-            if (ProtocolInfo.isBefore0160(player.protocol)) {
-                buffer = Binary.appendBytes(new byte[]{0x06}, Binary.writeInt(payload.length), payload);
-            } else {
-                buffer = payload;
-            }
+            buffer = buildBatchBuffer(player.protocol, ((BatchPacket) packet).payload);
         } else if (!needACK) {
             this.server.batchPackets(new Player[]{player}, new DataPacket[]{packet}, true);
             return null;
@@ -542,15 +537,7 @@ public class TransportRakNetInterface implements AdvancedSourceInterface {
 
             DataPacket data = new BatchPacket();
             data.protocol = player.protocol;
-            int start = 1;
-            if (buffer.length >= 6 && buffer[1] == 0x06) {
-                start = player.useUncompressedBatch ? 2 : 6;
-            } else if (buffer.length >= 2 && Zlib.hasZlibHeader(Binary.subBytes(buffer, 1, 2))) {
-                start = 1;
-                if (Nukkit.DEBUG > 1) {
-                    this.server.getLogger().debug("[BatchPacket] Detected zlib header at offset 1 for " + player.getAddress());
-                }
-            }
+            int start = resolveBatchStart(player.protocol, player.useUncompressedBatch, buffer);
             if (Nukkit.DEBUG > 1) {
                 this.server.getLogger().debug("[BatchPacket] Falling through to batch path for " + player.getAddress()
                         + " protocol=" + player.protocol + " useUncompressedBatch=" + player.useUncompressedBatch
@@ -618,6 +605,57 @@ public class TransportRakNetInterface implements AdvancedSourceInterface {
 
         this.logUnresolvedLegacyPacket(player, buffer);
         return null;
+    }
+
+    private static byte[] buildBatchBuffer(int protocol, byte[] payload) {
+        if (ProtocolInfo.isBefore0160(protocol)) {
+            return Binary.appendBytes(new byte[]{0x06}, Binary.writeInt(payload.length), payload);
+        }
+        if (protocol < ProtocolInfo.v1_1_0) {
+            return Binary.appendBytes(new byte[]{0x06}, Binary.writeUnsignedVarInt(payload.length), payload);
+        }
+        return payload;
+    }
+
+    private static int resolveBatchStart(int protocol, boolean useUncompressedBatch, byte[] buffer) {
+        int start = 1;
+        if (buffer.length >= 2 && buffer[1] == 0x06) {
+            if (useUncompressedBatch) {
+                start = 2;
+            } else if (protocol != Integer.MAX_VALUE && !ProtocolInfo.isBefore0160(protocol) && protocol < ProtocolInfo.v1_1_0) {
+                start = 2;
+            } else if (protocol != Integer.MAX_VALUE && ProtocolInfo.isBefore0160(protocol)) {
+                if (buffer.length >= 6) {
+                    start = 6;
+                }
+            } else if (protocol == Integer.MAX_VALUE) {
+                if (hasVarIntLengthZlibPayload(buffer, 2)) {
+                    start = 2;
+                } else if (buffer.length >= 6 && Zlib.hasZlibHeader(Binary.subBytes(buffer, 6, 2))) {
+                    start = 6;
+                }
+            }
+        }
+        return start;
+    }
+
+    private static boolean hasVarIntLengthZlibPayload(byte[] buffer, int offset) {
+        long payloadLength = 0;
+        int payloadStart = offset;
+        for (int i = 0; i < 5; i++) {
+            if (payloadStart >= buffer.length) {
+                return false;
+            }
+            int b = buffer[payloadStart++] & 0xff;
+            payloadLength |= (long) (b & 0x7f) << (7 * i);
+            if ((b & 0x80) == 0) {
+                return payloadLength > 0
+                        && payloadStart + 2 <= buffer.length
+                        && payloadLength <= buffer.length - payloadStart
+                        && Zlib.hasZlibHeader(Binary.subBytes(buffer, payloadStart, 2));
+            }
+        }
+        return false;
     }
 
     private void logLegacyPacketResolution(Player player, byte[] buffer, int protocol, int startOffset) {

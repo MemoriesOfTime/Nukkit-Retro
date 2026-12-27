@@ -69,8 +69,22 @@ public class Binary {
         }));
     }
 
+    public static UUID readUUID(byte[] bytes, int protocol) {
+        if (protocol >= ProtocolInfo.v0_16_0) {
+            return new UUID(readLLong(Arrays.copyOfRange(bytes, 0, 8)), readLLong(Arrays.copyOfRange(bytes, 8, 16)));
+        }
+        return readUUID(bytes);
+    }
+
     public static byte[] writeUUID(UUID uuid) {
         return appendBytes(writeLong(uuid.getMostSignificantBits()), writeLong(uuid.getLeastSignificantBits()));
+    }
+
+    public static byte[] writeUUID(UUID uuid, int protocol) {
+        if (protocol >= ProtocolInfo.v0_16_0) {
+            return appendBytes(writeLLong(uuid.getMostSignificantBits()), writeLLong(uuid.getLeastSignificantBits()));
+        }
+        return writeUUID(uuid);
     }
 
     public static byte[] writeMetadata(EntityMetadata metadata) {
@@ -109,14 +123,12 @@ public class Binary {
                     break;
                 case Entity.DATA_TYPE_SLOT:
                     SlotEntityData slot = (SlotEntityData) d;
-                    stream.putLShort(slot.blockId);
-                    stream.putByte((byte) slot.meta);
-                    stream.putLShort(slot.count);
+                    stream.putSlot(Item.get(slot.blockId, slot.meta, slot.count), protocol);
                     break;
                 case Entity.DATA_TYPE_POS:
                     IntPositionEntityData pos = (IntPositionEntityData) d;
                     stream.putVarInt(pos.x);
-                    stream.putByte((byte) pos.y);
+                    stream.putVarInt(pos.y);
                     stream.putVarInt(pos.z);
                     break;
                 case Entity.DATA_TYPE_LONG:
@@ -230,9 +242,10 @@ public class Binary {
 
     private static void putLegacyMetadataString(BinaryStream stream, int id, String value) {
         byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
+        int length = Math.min(bytes.length, 0x7ffe);
         stream.putByte((byte) ((4 << 5) | (id & 0x1f)));
-        stream.putLShort(bytes.length);
-        stream.put(bytes);
+        stream.putLShort(length);
+        stream.put(length == bytes.length ? bytes : Arrays.copyOf(bytes, length));
     }
 
     private static void putLegacyMetadataPos(BinaryStream stream, int id, int x, int y, int z) {
@@ -248,6 +261,10 @@ public class Binary {
     }
 
     public static EntityMetadata readMetadata(byte[] payload) {
+        return readMetadata(ProtocolInfo.CURRENT_PROTOCOL, payload);
+    }
+
+    public static EntityMetadata readMetadata(int protocol, byte[] payload) {
         BinaryStream stream = new BinaryStream();
         stream.setBuffer(payload);
         long count = stream.getUnsignedVarInt();
@@ -273,12 +290,11 @@ public class Binary {
                     value = new StringEntityData(key, stream.getString());
                     break;
                 case Entity.DATA_TYPE_SLOT:
-                    Item item = stream.getSlot();
+                    Item item = stream.getSlot(protocol);
                     value = new SlotEntityData(key, item.getId(), item.getDamage(), item.getCount());
                     break;
                 case Entity.DATA_TYPE_POS:
-                    BlockVector3 v3 = stream.getBlockCoords();
-                    value = new IntPositionEntityData(key, v3.x, v3.y, v3.z);
+                    value = new IntPositionEntityData(key, stream.getVarInt(), stream.getVarInt(), stream.getVarInt());
                     break;
                 case Entity.DATA_TYPE_LONG:
                     value = new LongEntityData(key, stream.getVarLong());
@@ -324,7 +340,7 @@ public class Binary {
     }
 
     public static int readLShort(byte[] bytes) {
-        return (bytes[1] & 0xFF << 8) + (bytes[0] & 0xFF);
+        return ((bytes[1] & 0xFF) << 8) | (bytes[0] & 0xFF);
     }
 
     public static short readSignedLShort(byte[] bytes) {

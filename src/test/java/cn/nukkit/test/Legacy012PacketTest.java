@@ -113,10 +113,13 @@ class Legacy012PacketTest {
                 () -> assertEquals(0x8f, network.getPacketPool(ProtocolInfo.v0_12_0).getPacketId(LoginPacket.class)),
                 () -> assertEquals(0x92, network.getPacketPool(ProtocolInfo.v0_12_1).getPacketId(BatchPacket.class)),
                 () -> assertEquals(0xc3, network.getPacketPool(ProtocolInfo.v0_12_1).getPacketId(PlayerListPacket.class)),
+                () -> assertNull(network.getPacketPool(ProtocolInfo.v0_12_1).getPacket(0x1b)),
                 () -> assertNull(network.getPacketPool(ProtocolInfo.v0_12_1).getPacket(0xbe)),
-                () -> assertNull(network.getPacketPool(ProtocolInfo.v0_12_1).getPacket(0xc1)),
-                () -> assertNull(network.getPacketPool(ProtocolInfo.v0_12_1).getPacket(0xc2)),
+                () -> assertEquals(ChangeDimensionPacket.class, network.getPacketPool(ProtocolInfo.v0_12_1).getPacket(0xc1).getClass()),
+                () -> assertEquals(SetPlayerGameTypePacket.class, network.getPacketPool(ProtocolInfo.v0_12_1).getPacket(0xc2).getClass()),
                 () -> assertNull(network.getPacketPool(ProtocolInfo.v0_12_1).getPacket(0xc5)),
+                () -> assertThrows(IllegalArgumentException.class,
+                        () -> network.getPacketPool(ProtocolInfo.v0_12_1).getPacketId(TransferPacket.class)),
                 () -> assertEquals("0.12.0", ProtocolInfo.getMinecraftVersion(ProtocolInfo.v0_12_0)),
                 () -> assertEquals("0.12.3", ProtocolInfo.getMinecraftVersion(ProtocolInfo.v0_12_1))
         );
@@ -275,7 +278,8 @@ class Legacy012PacketTest {
         expected.putLong(321L);
         putLegacyString(expected, "Legacy012");
         expected.putByte((byte) 1);
-        putLegacyString(expected, Base64.getEncoder().encodeToString(skinData));
+        expected.putShort(skinData.length);
+        expected.put(skinData);
 
         assertArrayEquals(expected.getBuffer(), Arrays.copyOfRange(packet.getBuffer(), 1, packet.getBuffer().length));
     }

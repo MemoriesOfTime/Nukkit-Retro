@@ -30,7 +30,12 @@ public class ContainerOpenPacket extends DataPacket {
         this.reset();
         this.putByte(this.windowid);
         this.putByte(this.type);
-        if (ProtocolInfo.isBefore0160(this.protocol)) {
+        if (this.protocol < ProtocolInfo.v0_14_0) {
+            this.putShort(this.slots);
+            this.putInt(this.x);
+            this.putInt(this.y);
+            this.putInt(this.z);
+        } else if (this.protocol < ProtocolInfo.v0_16_0) {
             this.putShort(this.slots);
             this.putInt(this.x);
             this.putInt(this.y);

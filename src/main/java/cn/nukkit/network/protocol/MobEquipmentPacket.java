@@ -22,7 +22,7 @@ public class MobEquipmentPacket extends DataPacket {
 
     @Override
     public void decode() {
-        this.eid = ProtocolInfo.isBefore0160(this.protocol) ? this.getLong() : this.getVarLong(); //EntityRuntimeID
+        this.eid = ProtocolInfo.isBefore0160(this.protocol) ? this.getLong() : this.getUnsignedVarLong(); //EntityRuntimeID
         this.item = this.getSlot();
         this.slot = this.getByte();
         this.selectedSlot = this.getByte();
@@ -35,7 +35,7 @@ public class MobEquipmentPacket extends DataPacket {
         if ((ProtocolInfo.isBefore0160(this.protocol))) {
             this.putLong(this.eid);
         } else {
-            this.putVarLong(this.eid); //EntityRuntimeID
+            this.putUnsignedVarLong(this.eid); //EntityRuntimeID
         }
         this.putSlot(this.item);
         this.putByte((byte) this.slot);

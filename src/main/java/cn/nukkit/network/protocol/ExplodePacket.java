@@ -35,12 +35,25 @@ public class ExplodePacket extends DataPacket {
     @Override
     public void encode() {
         this.reset();
-        this.putVector3f(this.x, this.y, this.z);
-        this.putLFloat(this.radius);
-        this.putUnsignedVarInt(this.records.length);
-        if (this.records.length > 0) {
-            for (Vector3 record : records) {
-                this.putBlockCoords((int) record.x, (int) record.y, (int) record.z);
+        if (ProtocolInfo.isBefore0160(this.protocol)) {
+            this.putFloat(this.x);
+            this.putFloat(this.y);
+            this.putFloat(this.z);
+            this.putFloat(this.radius);
+            this.putInt(this.records.length);
+            for (Vector3 record : this.records) {
+                this.putByte((byte) (int) record.x);
+                this.putByte((byte) (int) record.y);
+                this.putByte((byte) (int) record.z);
+            }
+        } else {
+            this.putVector3f(this.x, this.y, this.z);
+            this.putVarLong((long) (this.radius * 32.0f));
+            this.putUnsignedVarInt(this.records.length);
+            for (Vector3 record : this.records) {
+                this.putVarInt((int) record.x);
+                this.putVarInt((int) record.y);
+                this.putVarInt((int) record.z);
             }
         }
     }

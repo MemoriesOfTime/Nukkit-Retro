@@ -2,6 +2,7 @@ package cn.nukkit.network.protocol;
 
 import cn.nukkit.entity.data.EntityMetadata;
 import cn.nukkit.item.Item;
+import cn.nukkit.utils.Binary;
 
 /**
  * author: MagicDroidX
@@ -38,7 +39,7 @@ public class AddItemEntityPacket extends DataPacket {
             this.putLong(this.entityRuntimeId);
         } else {
             this.putVarLong(this.entityUniqueId);
-            this.putVarLong(this.entityRuntimeId);
+            this.putUnsignedVarLong(this.entityRuntimeId);
         }
         this.putSlot(this.item);
         if ((ProtocolInfo.isBefore0160(this.protocol))) {
@@ -51,6 +52,9 @@ public class AddItemEntityPacket extends DataPacket {
         } else {
             this.putVector3f(this.x, this.y, this.z);
             this.putVector3f(this.speedX, this.speedY, this.speedZ);
+            if (this.protocol >= ProtocolInfo.v1_1_1) {
+                this.put(Binary.writeMetadata(this.protocol, this.metadata));
+            }
         }
     }
 }
